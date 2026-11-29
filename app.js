@@ -331,19 +331,32 @@ const Docs = {
     pdfjsLib.GlobalWorkerOptions.workerSrc = window.__LIBS__.pdfWorker;
     const buf = await file.arrayBuffer();
     const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
-    const pages = [];
+    // v2.3: además del texto, guarda el tamaño de letra y si va en negrita para reconocer los títulos
+    const pageLines = [], sizes = {};
     for (let i = 1; i <= pdf.numPages; i++) {
       const pg = await pdf.getPage(i); const c = await pg.getTextContent();
-      // Reconstruye líneas por posición vertical para conservar títulos y párrafos
-      let out = '', line = '', lastY = null;
+      try { await pg.getOperatorList(); } catch (e) {}           // carga las fuentes para saber cuáles son negrita
+      const isBold = fn => { try { const f = pg.commonObjs.get(fn); return /bold|black|heavy|semibold|demi/i.test((f && (f.name || f.loadedName)) || '') || /bold/i.test(c.styles?.[fn]?.fontFamily || ''); } catch (e) { return /bold/i.test(c.styles?.[fn]?.fontFamily || ''); } };
+      const lines = []; let cur = null, lastY = null;
+      const flush = () => { if (cur) { cur.text = cur.text.trimEnd(); lines.push(cur); } cur = null; };
       for (const it of c.items) {
         const y = it.transform ? Math.round(it.transform[5]) : null;
-        if (lastY !== null && y !== null && Math.abs(y - lastY) > 2) { out += line.trimEnd() + '\n'; line = ''; }
-        line += it.str; if (it.hasEOL) { out += line.trimEnd() + '\n'; line = ''; lastY = null; } else lastY = y;
+        if (lastY !== null && y !== null && Math.abs(y - lastY) > 2) flush();
+        if (!cur) cur = { text: '', chars: 0, boldChars: 0, size: 0 };
+        const n = it.str.replace(/\s/g, '').length, h = Math.round(Math.abs(it.transform?.[3] || it.height || 0) * 10) / 10;
+        cur.text += it.str; cur.chars += n; if (n && isBold(it.fontName)) cur.boldChars += n; if (n) cur.size = Math.max(cur.size, h);
+        if (n) sizes[h] = (sizes[h] || 0) + n;
+        if (it.hasEOL) { flush(); lastY = null; } else lastY = y;
       }
-      out += line.trimEnd();
-      pages.push(out.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim());
+      flush(); pageLines.push(lines);
     }
+    const body = +Object.entries(sizes).sort((a, b) => b[1] - a[1])[0]?.[0] || 0;   // tamaño del texto normal
+    const pages = pageLines.map(lines => lines.map(l => {
+      const t = l.text.trim(); if (!t) return '';
+      const titleish = t.length < 120 && !/[.;,]$/.test(t) && !/^[-•·*▪]/.test(t);
+      const big = body && l.size >= body * 1.12, bold = l.chars && l.boldChars / l.chars > 0.8;
+      return titleish && (big || bold) ? '§§' + (big && l.size >= body * 1.35 ? 1 : 0) + ' ' + t : t;
+    }).join('\n').replace(/\n{3,}/g, '\n\n').trim());
     // v2.2: las páginas escaneadas (sin capa de texto) se transcriben con IA de 3 en 3.
     // Antes se enviaba el PDF entero de una vez y la respuesta de la IA se cortaba:
     // solo llegaba la primera página o el índice.
@@ -393,7 +406,30 @@ const Docs = {
       return await Providers.chat({ system: 'Eres un transcriptor exacto. Devuelve SOLO el texto del documento, literal, en su idioma original, respetando títulos, numeración de apartados y párrafos (un título por línea). No resumas ni comentes.', messages: [{ role: 'user', content: 'Transcribe el documento completo.' }], files: [{ mime, b64 }] });
     } catch (e) { console.warn(e); showAIError(e, 'No se pudo leer ' + file.name + ' con IA'); return null; }
   },
-  async _docx(file) { await loadScript(window.__LIBS__.mammoth); return (await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() })).value; },
+  // v2.3: lee el Word con su FORMATO para reconocer los títulos aunque la numeración sea automática:
+  // estilos «Título 1/2/3» y párrafos cortos en negrita se marcan con «§§n » (n = nivel)
+  async _docx(file) {
+    await loadScript(window.__LIBS__.mammoth);
+    const buf = await file.arrayBuffer();
+    try {
+      const html = (await mammoth.convertToHtml({ arrayBuffer: buf })).value;
+      const d = new DOMParser().parseFromString(html, 'text/html'); const out = [];
+      const txt = n => n.textContent.replace(/\s+/g, ' ').trim();
+      for (const n of d.body.children) {
+        const t = txt(n); if (!t) continue;
+        const h = n.tagName.match(/^H([1-6])$/);
+        if (h) { out.push('§§' + h[1] + ' ' + t); continue; }
+        if (n.tagName === 'OL' || n.tagName === 'UL') { [...n.querySelectorAll('li')].forEach((li, i) => out.push((n.tagName === 'OL' ? (i + 1) + '. ' : '- ') + txt(li))); out.push(''); continue; }
+        if (n.tagName === 'TABLE') { [...n.querySelectorAll('tr')].forEach(tr => out.push([...tr.children].map(txt).join(' | '))); out.push(''); continue; }
+        const bold = [...n.querySelectorAll('strong,b')].map(txt).join(' ').replace(/\s+/g, ' ').trim();
+        if (bold && bold.length >= t.length * 0.9 && t.length < 120 && !/[.;,:]$/.test(t)) { out.push('§§0 ' + t); continue; }
+        out.push(t, '');
+      }
+      const res = out.join('\n').replace(/\n{3,}/g, '\n\n');
+      if (res.replace(/\s/g, '').length > 40) return res;
+    } catch (e) { console.warn('docx html', e); }
+    return (await mammoth.extractRawText({ arrayBuffer: buf })).value;
+  },
   async _xlsx(file) {
     await loadScript(window.__LIBS__.xlsx);
     const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
@@ -416,7 +452,7 @@ const Docs = {
     return out;
   },
   chunk(text, size = 900, overlap = 150) {
-    const clean = text.replace(/\s+/g, ' ').trim();  // los fragmentos RAG no necesitan saltos de línea
+    const clean = text.replace(/§§\d /g, '').replace(/\s+/g, ' ').trim();  // los fragmentos RAG no necesitan saltos de línea
     const out = []; let i = 0;
     while (i < clean.length) { out.push(clean.slice(i, i + size)); i += size - overlap; }
     return out.filter(c => c.trim().length > 40);
@@ -430,7 +466,8 @@ const Docs = {
     RAG.index(doc, text).then(() => renderDocs()).catch(e => { console.warn(e); toast('No se pudo indexar ' + file.name, 'bad'); });
     return doc;
   },
-  async text(docId) { return (await DB.get('texts', docId))?.text || ''; }
+  // raw = true conserva las marcas «§§n » de títulos (solo las usa el detector de apartados del temario)
+  async text(docId, raw = false) { const t = (await DB.get('texts', docId))?.text || ''; return raw ? t : t.replace(/^§§\d /gm, ''); }
 };
 
 /* ---------------------------------------------------------------------

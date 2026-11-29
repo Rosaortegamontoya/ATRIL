@@ -167,7 +167,7 @@ const Temas = {
   async get(id) { return DB.get('temas', id); },
   async save(t) { t.updated = Date.now(); await DB.put('temas', t); return t; },
   parse(text, prev = []) {
-    const lines = (text || '').replace(/\r/g, '').split('\n');
+    const lines = (text || '').replace(/\r/g, '').replace(/^§§\d\s/gm, '').split('\n');
     const secs = []; let cur = null; const pre = [];
     for (const l of lines) {
       const m = l.match(/^##\s+(.+)$/);
@@ -175,7 +175,7 @@ const Temas = {
       else (cur ? cur.body : pre).push(l);
     }
     const preText = pre.join('\n').replace(/^\s*TEMA\s*\d+[^\n]*(\n(?!\s*\n)[^\n]*)?/i, '').trim();   // quita la cabecera «TEMA N…»
-    if (preText.length > 120) secs.unshift({ title: /(\.{3,}|…{2,})\s*\d{1,3}\s*(\n|$)/.test(preText) ? 'Índice del tema' : 'Presentación', body: [preText] });
+    if (preText.length > 120) secs.unshift({ title: (/(\.{3,}|…{2,})\s*\d{1,3}\s*(\n|$)/.test(preText) || /^\s*(í|i)ndice|^\s*sumario/im.test(preText)) ? 'Índice del tema' : 'Presentación', body: [preText] });
     const prevBy = Object.fromEntries(prev.map(s => [s.id, s]));
     return secs.map((s, i) => {
       let title = s.title, weight = null, minutes = null;
@@ -192,7 +192,10 @@ const Temas = {
   // desarrollo completo queda repartido en sus apartados reales aunque la numeración
   // vuelva a empezar por 1.
   autoMark(text, depth = 1) {
-    const raw = (text || '').replace(/\r/g, '').split('\n').map(l => l.replace(/^##\s+/, ''));
+    // v2.3: si el archivo trae títulos reconocidos por su formato (estilos de Word, negrita o tamaño en PDF),
+    // marcados como «§§n », se usan esos y no se adivina por la numeración
+    const marked0 = this.markFromFormat(text, depth); if (marked0) return this.foldIndex(marked0).join('\n');
+    const raw = (text || '').replace(/\r/g, '').split('\n').map(l => l.replace(/^##\s+/, '').replace(/^§§\d\s/, ''));
     const freq = {}; raw.forEach(l => { const k = l.trim(); if (k) freq[k] = (freq[k] || 0) + 1; });
     const kw = /^(introducci[oó]n|conclusi[oó]n(es)?|bibliograf[ií]a|webgraf[ií]a|referencias( bibliogr[aá]ficas)?|legislaci[oó]n|normativa|marco (legal|normativo|te[oó]rico)|justificaci[oó]n|intervenci[oó]n( pr[aá]ctica)?|aplicaci[oó]n pr[aá]ctica|[ií]ndice|sumario|esquema)\b/i;
     const tocLine = l => /(\.{3,}|…{2,}|·{3,}|_{3,}|\s{4,})\s*\d{1,3}\s*$/.test(l);     // «1. Introducción ....... 3»
@@ -217,6 +220,24 @@ const Temas = {
     });
     return this.foldIndex(marked).join('\n');
   },
+  markFromFormat(text, depth) {
+    const lines = (text || '').replace(/\r/g, '').split('\n');
+    const cnt = {}; const isTema = t => /^TEMA\s*\d+/i.test(t);
+    lines.forEach(l => { const m = l.match(/^§§(\d)\s+(.*)$/); if (m && !isTema(m[2])) cnt[m[1]] = (cnt[m[1]] || 0) + 1; });
+    const lv = Object.keys(cnt).filter(k => cnt[k] >= 2).map(Number).sort((a, b) => a - b);
+    if (!lv.length) return null;
+    const main = lv.find(n => n > 0) ?? 0;                 // nivel principal: el estilo de título más alto; si no hay, la negrita
+    const all = Object.keys(cnt).map(Number).sort((a, b) => a - b);
+    const sub = main > 0 ? (all.find(n => n > main) ?? (cnt[0] ? 0 : null)) : null;
+    return lines.map(l => {
+      const m = l.match(/^§§(\d)\s+(.*)$/); if (!m) return l.replace(/^##\s+/, '');
+      const n = +m[1], t = m[2].trim();
+      if (isTema(t)) return t;
+      if (n === main) return '## ' + t;
+      if (depth >= 2 && sub != null && n === sub) return '## ' + t;
+      return t;
+    });
+  },
   // Agrupa en «Índice del tema» los apartados casi vacíos del principio cuyos títulos se repiten después
   foldIndex(lines) {
     const heads = []; lines.forEach((l, i) => { if (/^##\s+/.test(l)) heads.push(i); });
@@ -237,6 +258,9 @@ const Temas = {
   },
   // Divide los apartados largos en bloques de estudio («· parte 1/3») respetando párrafos
   fragment(text, maxWords = 250) {
+    if (!/^##\s+/m.test(text || '')) {                       // sin apartados: el tema entero se divide en bloques
+      const t = (text || '').replace(/^\s*TEMA\s*\d+[^\n]*\n/i, m => (this._head = m, '')); text = (this._head || '') + '## Tema\n' + t; this._head = '';
+    }
     const lines = (text || '').replace(/\r/g, '').split('\n');
     const blocks = []; let cur = { head: null, body: [] };
     for (const l of lines) { if (/^##\s+/.test(l)) { blocks.push(cur); cur = { head: l, body: [] }; } else cur.body.push(l); }
@@ -414,8 +438,10 @@ const TemarioUI = {
     const preview = () => { const secs = Temas.parse(ta.value); $('#tPreview').innerHTML = secs.length ? '<b>' + secs.length + ' apartados:</b> ' + secs.map(s => `<span class="tag">${esc(s.title.slice(0, 50))}${s.weight ? ' · ' + s.weight + '%' : ''}${s.minutes ? ' · ' + s.minutes + '′' : ''}</span>`).join('') : '<span class="muted small">Sin apartados todavía.</span>'; };
     ta.oninput = () => { clearTimeout(this._p); this._p = setTimeout(preview, 300); }; preview();
     $('#bk').onclick = () => id ? this.detail(id) : this.renderList();
+    let srcText = null, autoText = null;   // texto con el formato original (para «Detectar apartados»)
     const load = async text => {
-      ta.value = Temas.autoMark(text); preview();
+      srcText = text; ta.value = autoText = Temas.autoMark(text); preview();
+      if (Temas.parse(ta.value).length < 3) toast('Encontré pocos apartados. Prueba «🤖 Dividir con IA» o «✂️ Fragmentar en bloques».', 'bad');
       if (!$('#tTitle').value) {
         const head = text.split(/\n\s*\n|\n(?=\s*(?:\d{1,2}[.)]\s|[A-ZÁÉÍÓÚÑ ]{8,}$))/m)[0].replace(/\s*\n\s*/g, ' ');   // título aunque ocupe dos líneas
         const m = head.match(/TEMA\s*(\d+)[\s.:\-–]*(.{5,220})/i); if (m) { $('#tNum').value ||= m[1]; $('#tTitle').value = m[2].trim(); }
@@ -425,11 +451,12 @@ const TemarioUI = {
     $('#tFile').onchange = async e => {
       const f = e.target.files[0]; if (!f) return; toast('Leyendo ' + f.name + '…');
       const doc = await Docs.ingest(f); t.docIds = [...new Set([...(t.docIds || []), doc.id])];
-      await load(await Docs.text(doc.id));
+      await load(await Docs.text(doc.id, true));
     };
-    $('#tDoc').onchange = async e => { const v = e.target.value; if (!v) return; t.docIds = [...new Set([...(t.docIds || []), v])]; await load(await Docs.text(v)); };
-    $('#tAuto').onclick = () => { ta.value = Temas.autoMark(ta.value, 1); preview(); };
-    $('#tAuto2').onclick = () => { ta.value = Temas.autoMark(ta.value, 2); preview(); };
+    $('#tDoc').onchange = async e => { const v = e.target.value; if (!v) return; t.docIds = [...new Set([...(t.docIds || []), v])]; await load(await Docs.text(v, true)); };
+    const base = () => (srcText && ta.value === autoText) ? srcText : ta.value;
+    $('#tAuto').onclick = () => { ta.value = autoText = Temas.autoMark(base(), 1); preview(); };
+    $('#tAuto2').onclick = () => { ta.value = autoText = Temas.autoMark(base(), 2); preview(); };
     $('#tClear').onclick = () => { ta.value = ta.value.replace(/^##\s+/gm, ''); preview(); };
     $('#tFrag').onclick = async () => {
       const n = await modal('Fragmentar el tema', '<p style="font-size:14px">Los apartados largos se dividen en bloques («· parte 1/3») sin cortar párrafos. Cada bloque tendrá su propio repaso. Si el texto aún no tiene apartados, se detectan primero.</p><div class="field"><label>Tamaño de cada bloque</label><select id="fragN"><option value="150">Corto · ~150 palabras</option><option value="250" selected>Medio · ~250 palabras</option><option value="400">Largo · ~400 palabras</option></select></div>', [{ label: 'Cancelar', value: false }, { label: 'Fragmentar', cls: 'primary', value: true }]);
