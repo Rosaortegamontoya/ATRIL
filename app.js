@@ -457,9 +457,9 @@ const Docs = {
     while (i < clean.length) { out.push(clean.slice(i, i + size)); i += size - overlap; }
     return out.filter(c => c.trim().length > 40);
   },
-  async ingest(file) {
+  async ingest(file, folder = 'otros') {
     const text = await this.extract(file);
-    const doc = { id: uid(), profileId: State.profile.id, name: file.name, type: file.name.split('.').pop().toLowerCase(), size: file.size, added: Date.now(), chars: text.length, tags: [], indexed: false, chunkCount: 0 };
+    const doc = { id: uid(), profileId: State.profile.id, name: file.name, type: file.name.split('.').pop().toLowerCase(), size: file.size, added: Date.now(), chars: text.length, tags: [], folder, indexed: false, chunkCount: 0 };
     await DB.put('docs', doc);
     await DB.put('texts', { docId: doc.id, text });
     // Indexación RAG en segundo plano
@@ -913,7 +913,8 @@ const UI = {
   },
   async handleFiles(files) {
     if (!State.profile) { toast('Crea un perfil primero', 'bad'); return; }
-    for (const f of files) { toast('Procesando ' + f.name + '…'); try { await Docs.ingest(f); } catch (e) { toast('Error con ' + f.name, 'bad'); } }
+    const folder = Lib.folder === 'todo' ? 'otros' : Lib.folder;
+    for (const f of files) { toast('Procesando ' + f.name + '… (carpeta ' + Lib.NAMES[folder] + ')'); try { await Docs.ingest(f, folder); } catch (e) { toast('Error con ' + f.name, 'bad'); } }
     renderDocs();
   },
   /* --- stats --- */
@@ -960,20 +961,71 @@ async function renderRagPicker() {
     ? ready.map(d => `<label class="tag" style="cursor:pointer;margin:0 6px 6px 0"><input type="checkbox" value="${d.id}" style="width:auto;margin-right:6px"/>${esc(d.name)}</label>`).join('')
     : '<span class="muted" style="font-size:13px">No hay documentos indexados. Súbelos en la Biblioteca para usarlos como apoyo.</span>';
 }
+/* ---------- Carpetas de la Biblioteca (v2.4): Temas · Supuestos · Otros ---------- */
+const Lib = {
+  folder: 'temas',
+  NAMES: { temas: 'Temas', supuestos: 'Supuestos', otros: 'Otros documentos' },
+  ICONS: { temas: '📚', supuestos: '🧩', otros: '📁' },
+  // Carpeta de un documento: la que tenga guardada o, si es antiguo, la que se deduce de su uso o su nombre
+  async refs() {
+    const pid = State.profile.id, r = { temas: new Set(), supuestos: new Set() };
+    (await DB.byIndex('temas', 'profile', pid)).forEach(t => (t.docIds || []).forEach(id => r.temas.add(id)));
+    (await DB.byIndex('supuestos', 'profile', pid)).forEach(x => x.docId && r.supuestos.add(x.docId));
+    return r;
+  },
+  of(d, r) {
+    if (d.folder && this.NAMES[d.folder]) return d.folder;
+    if (r?.temas.has(d.id)) return 'temas';
+    if (r?.supuestos.has(d.id)) return 'supuestos';
+    if (/supuesto|caso[s]? pr[aá]ctico|pr[aá]ctico/i.test(d.name)) return 'supuestos';
+    if (/\btema\b|^t\s?\d|temario/i.test(d.name)) return 'temas';
+    return 'otros';
+  },
+  // Lista de documentos para los desplegables, agrupada por carpeta (la indicada primero)
+  async options(first = 'temas') {
+    const docs = (await DB.byIndex('docs', 'profile', State.profile.id)).sort((a, b) => a.name.localeCompare(b.name, 'es'));
+    const r = await this.refs(); const order = [first, ...Object.keys(this.NAMES).filter(k => k !== first)];
+    return order.map(f => { const list = docs.filter(d => this.of(d, r) === f); return list.length ? `<optgroup label="${this.ICONS[f]} ${this.NAMES[f]}">${list.map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join('')}</optgroup>` : ''; }).join('');
+  }
+};
+async function moveDoc(id, folder) {
+  const d = await DB.get('docs', id); if (!d) return;
+  d.folder = folder; await DB.put('docs', d); toast('Movido a ' + Lib.NAMES[folder], 'ok'); renderDocs();
+}
+async function docToTema(id) {
+  UI.go('temario'); await new Promise(r => setTimeout(r, 150));
+  await TemarioUI.edit(null); const sel = $('#tDoc'); if (sel) { sel.value = id; sel.dispatchEvent(new Event('change')); }
+}
+async function docToSupuestos(id) { UI.go('supuestos'); await new Promise(r => setTimeout(r, 150)); Supuestos.fromDoc(id); }
 async function renderDocs() {
   if (!State.profile) { $('#docList').innerHTML = '<div class="empty">Crea un perfil para tener biblioteca.</div>'; return; }
   const q = ($('#docSearch').value || '').toLowerCase();
-  let docs = (await DB.byIndex('docs', 'profile', State.profile.id)).sort((a, b) => b.added - a.added);
+  const all = (await DB.byIndex('docs', 'profile', State.profile.id)).sort((a, b) => b.added - a.added);
+  const r = await Lib.refs(); all.forEach(d => d._f = Lib.of(d, r));
+  const count = f => all.filter(d => f === 'todo' || d._f === f).length;
+  const tabs = $('#docFolders');
+  if (tabs) {
+    tabs.innerHTML = [...Object.keys(Lib.NAMES), 'todo'].map(f => `<button data-f="${f}" class="${Lib.folder === f ? 'on' : ''}">${f === 'todo' ? '🗂 Todo' : Lib.ICONS[f] + ' ' + Lib.NAMES[f]} <span class="muted">(${count(f)})</span></button>`).join('');
+    $$('#docFolders button').forEach(b => b.onclick = () => { Lib.folder = b.dataset.f; renderDocs(); });
+  }
+  const dzf = $('#dzFolder'); if (dzf) dzf.textContent = 'Se guardarán en la carpeta: ' + Lib.NAMES[Lib.folder === 'todo' ? 'otros' : Lib.folder];
+  let docs = all.filter(d => Lib.folder === 'todo' || d._f === Lib.folder);
   if (q) docs = docs.filter(d => d.name.toLowerCase().includes(q));
-  $('#docCount').textContent = docs.length ? '· ' + docs.length : '';
+  $('#docCount').textContent = all.length ? '· ' + all.length : '';
+  const emptyMsg = { temas: 'No hay temas en esta carpeta. Sube aquí tus temas en PDF o Word.', supuestos: 'No hay supuestos en esta carpeta. Sube aquí los supuestos de convocatorias o de tu academia.', otros: 'Aquí van la normativa, los apuntes y cualquier otro material.', todo: 'Biblioteca vacía. Sube tus documentos arriba.' };
   $('#docList').innerHTML = docs.length ? docs.map(d => {
     const color = d.indexed ? (d.vector ? 'var(--ok)' : 'var(--warn)') : 'var(--text-mute)';
     const title = d.indexed ? (d.vector ? 'Indexado (vectorial) · ' + d.chunkCount + ' fragmentos' : 'Indexado (local) · ' + d.chunkCount + ' fragmentos') : 'Indexando…';
-    return `<div class="doc-row"><div class="ic">${d.type.slice(0, 4).toUpperCase()}</div>
-      <div class="info"><b>${esc(d.name)}</b><span>${bytes(d.size)} · ${d.chars.toLocaleString('es')} caracteres · ${title}</span></div>
+    const used = r.temas.has(d.id) ? ' · usado en el temario' : r.supuestos.has(d.id) ? ' · usado en supuestos' : '';
+    const act = d._f === 'temas' ? `<button class="btn sm" onclick="docToTema('${d.id}')" title="Crear un tema con este documento">📚 Crear tema</button>`
+      : d._f === 'supuestos' ? `<button class="btn sm" onclick="docToSupuestos('${d.id}')" title="Extraer los supuestos de este documento">🧩 Extraer supuestos</button>` : '';
+    return `<div class="doc-row" style="flex-wrap:wrap"><div class="ic">${d.type.slice(0, 4).toUpperCase()}</div>
+      <div class="info"><b>${esc(d.name)}</b><span>${bytes(d.size)} · ${d.chars.toLocaleString('es')} caracteres · ${title}${used}</span></div>
       <span class="rag-dot" style="background:${color}" title="${title}"></span>
-      <button class="btn ghost" style="padding:8px 12px" onclick="delDoc('${d.id}')">Eliminar</button></div>`;
-  }).join('') : '<div class="empty">Biblioteca vacía. Sube tus documentos arriba.</div>';
+      <div class="row" style="gap:6px;flex-wrap:wrap">${act}
+        <select class="sm" style="width:auto;padding:6px 8px" title="Mover a otra carpeta" onchange="moveDoc('${d.id}', this.value)">${Object.keys(Lib.NAMES).map(f => `<option value="${f}" ${d._f === f ? 'selected' : ''}>${Lib.ICONS[f]} ${Lib.NAMES[f]}</option>`).join('')}</select>
+        <button class="btn ghost sm" onclick="delDoc('${d.id}')">Eliminar</button></div></div>`;
+  }).join('') : `<div class="empty">${q ? 'Ningún documento coincide con la búsqueda.' : emptyMsg[Lib.folder]}</div>`;
 }
 async function delDoc(id) {
   if (!await modal('Eliminar documento', '<p style="font-size:14px">Se borrará el documento y su texto. Los temas que lo usen conservarán su copia.</p>', [{ label: 'Cancelar', value: false }, { label: 'Eliminar', cls: 'danger', value: true }])) return;

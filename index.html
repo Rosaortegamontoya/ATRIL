@@ -326,7 +326,8 @@ details summary{cursor:pointer;font-weight:600}
     <!-- BIBLIOTECA -->
     <section class="view" id="view-biblioteca">
       <div class="view-head"><div class="eyebrow">Tu material</div><h1>Biblioteca <span class="muted" id="docCount" style="font-size:.6em"></span></h1></div>
-      <div id="dropzone">📄 Toca o arrastra aquí tus archivos<br/><small class="muted">PDF (también escaneados), Word, PowerPoint, Excel, EPUB, texto y fotos de apuntes</small></div>
+      <div class="tabs" id="docFolders" style="margin-bottom:12px"></div>
+      <div id="dropzone">📄 Toca o arrastra aquí tus archivos<br/><small class="muted">PDF (también escaneados), Word, PowerPoint, Excel, EPUB, texto y fotos de apuntes</small><br/><small id="dzFolder" style="color:var(--brass)"></small></div>
       <input type="file" id="fileInput" multiple hidden accept=".pdf,.docx,.doc,.pptx,.xlsx,.xls,.txt,.md,.csv,.html,.htm,.epub,.png,.jpg,.jpeg,.webp"/>
       <input type="text" id="docSearch" placeholder="Buscar documento…" style="margin-bottom:12px"/>
       <div class="card"><div id="docList"></div></div>

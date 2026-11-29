@@ -419,7 +419,7 @@ const TemarioUI = {
         <p class="hint">Sube tu tema (PDF, Word, foto…) o elige uno de la Biblioteca. Los PDF escaneados se leen con IA.</p>
         <div class="row wrap">
           <label class="btn">📄 Subir archivo<input type="file" id="tFile" hidden accept=".pdf,.docx,.txt,.md,.html,.epub,.png,.jpg,.jpeg,.pptx"/></label>
-          <select id="tDoc" style="max-width:280px"><option value="">— o tomar de la Biblioteca —</option>${docs.map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join('')}</select>
+          <select id="tDoc" style="max-width:280px"><option value="">— o tomar de la Biblioteca —</option>${await Lib.options('temas')}</select>
         </div>
         <h3 style="margin-top:18px">2 · Apartados</h3>
         <p class="hint">Cada apartado empieza en una línea con <code>## </code>. Puedes añadir peso y tiempo: <code>## 3. Marco normativo [20% · 15 min]</code></p>
@@ -450,7 +450,7 @@ const TemarioUI = {
     };
     $('#tFile').onchange = async e => {
       const f = e.target.files[0]; if (!f) return; toast('Leyendo ' + f.name + '…');
-      const doc = await Docs.ingest(f); t.docIds = [...new Set([...(t.docIds || []), doc.id])];
+      const doc = await Docs.ingest(f, 'temas'); t.docIds = [...new Set([...(t.docIds || []), doc.id])];
       await load(await Docs.text(doc.id, true));
     };
     $('#tDoc').onchange = async e => { const v = e.target.value; if (!v) return; t.docIds = [...new Set([...(t.docIds || []), v])]; await load(await Docs.text(v, true)); };
@@ -934,15 +934,17 @@ const Supuestos = {
       toast('Revisa el supuesto y pulsa Guardar', 'ok');
     } catch (e) { this.renderList(); showAIError(e, 'No se pudo generar el supuesto'); }
   },
-  async fromDoc() {
-    const docs = await DB.byIndex('docs', 'profile', State.profile.id);
-    const html = `<p class="small">Elige un documento de la Biblioteca o sube uno nuevo (PDF de supuestos de tu academia, de convocatorias, etc.).</p>
-      <div class="field"><select id="fdD"><option value="">— Biblioteca —</option>${docs.map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join('')}</select></div>
-      <div class="field"><input type="file" id="fdF" accept=".pdf,.docx,.txt,.png,.jpg,.jpeg"/></div>`;
-    if (!await modal('Extraer supuestos de un documento', html, [{ label: 'Cancelar', value: false }, { label: 'Extraer', cls: 'primary', value: true }])) return;
-    const f = $('#fdF')?.files?.[0]; let docId = $('#fdD')?.value;
+  async fromDoc(preDocId) {
+    let f = null, docId = typeof preDocId === 'string' ? preDocId : '';
+    if (!docId) {
+      const html = `<p class="small">Elige un documento de la Biblioteca o sube uno nuevo (PDF de supuestos de tu academia, de convocatorias, etc.).</p>
+        <div class="field"><select id="fdD"><option value="">— Biblioteca —</option>${await Lib.options('supuestos')}</select></div>
+        <div class="field"><input type="file" id="fdF" accept=".pdf,.docx,.txt,.png,.jpg,.jpeg"/></div>`;
+      if (!await modal('Extraer supuestos de un documento', html, [{ label: 'Cancelar', value: false }, { label: 'Extraer', cls: 'primary', value: true }])) return;
+      f = $('#fdF')?.files?.[0]; docId = $('#fdD')?.value;
+    }
     this.root().innerHTML = '<div class="card">Leyendo el documento…</div>';
-    if (f) docId = (await Docs.ingest(f)).id;
+    if (f) docId = (await Docs.ingest(f, 'supuestos')).id;
     if (!docId) return this.renderList();
     const text = await Docs.text(docId);
     if (!Eval.hasAI()) { await this.edit(null, { title: 'Supuesto de ' + ((await DB.get('docs', docId))?.name || 'documento'), enunciado: text.slice(0, 8000), preguntas: this.detectQuestions(text) }); return; }
