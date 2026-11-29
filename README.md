@@ -8,6 +8,14 @@ Todo se guarda en tu dispositivo. Solo sale el texto que envías a la IA que eli
 
 ---
 
+## Novedades 2.2
+
+- **Temas completos al fragmentar.** El detector ya no confunde el índice con los apartados: el índice se agrupa en «Índice del tema» y el desarrollo queda repartido en sus apartados reales aunque la numeración vuelva a empezar por 1. Los PDF con páginas escaneadas se transcriben de 3 en 3 páginas (antes la IA cortaba la respuesta y solo llegaba la primera página).
+- **✂️ Fragmentar en bloques** (editor del tema): divide los apartados largos en bloques de ~150/250/400 palabras, cada uno con su repaso.
+- **📖 Estudiar el tema entero por bloques**: lectura paginada con barra de progreso; el tamaño del bloque se elige en la propia pantalla.
+- **🗒 Registro de sesiones** (Progreso): todas las sesiones (lectura, huecos, recordar, simulacros, supuestos, ensayos orales) con fecha, hora, dispositivo, apartados, minutos y nota. Filtros y descarga en CSV para Excel.
+- **☁️ Sincronizar entre dispositivos** (Ajustes): temas, supuestos, repasos, documentos, registro y ajustes del examen se combinan entre móvil, tablet y ordenador a través de un gist secreto de tu cuenta de GitHub (token con permiso «gist»). La clave de la IA no se sube.
+
 ## 0. Cómo se entrena (novedades de la versión 2)
 
 ### Temario

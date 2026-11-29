@@ -331,26 +331,58 @@ const Docs = {
     pdfjsLib.GlobalWorkerOptions.workerSrc = window.__LIBS__.pdfWorker;
     const buf = await file.arrayBuffer();
     const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
-    let out = '';
+    const pages = [];
     for (let i = 1; i <= pdf.numPages; i++) {
       const pg = await pdf.getPage(i); const c = await pg.getTextContent();
       // Reconstruye líneas por posición vertical para conservar títulos y párrafos
-      let line = '', lastY = null;
+      let out = '', line = '', lastY = null;
       for (const it of c.items) {
         const y = it.transform ? Math.round(it.transform[5]) : null;
         if (lastY !== null && y !== null && Math.abs(y - lastY) > 2) { out += line.trimEnd() + '\n'; line = ''; }
         line += it.str; if (it.hasEOL) { out += line.trimEnd() + '\n'; line = ''; lastY = null; } else lastY = y;
       }
-      out += line.trimEnd() + '\n\n';
+      out += line.trimEnd();
+      pages.push(out.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim());
     }
-    out = out.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n');
-    // PDF escaneado (sin capa de texto) → transcripción con IA
-    if (out.replace(/\s/g, '').length < 80 * pdf.numPages) {
-      const ocr = await this.ocr(file, 'application/pdf');
-      if (ocr) return ocr;
-      return out.trim() ? out : '[PDF escaneado sin texto. Configura Gemini en Ajustes para que la app pueda leerlo (OCR).]';
+    // v2.2: las páginas escaneadas (sin capa de texto) se transcriben con IA de 3 en 3.
+    // Antes se enviaba el PDF entero de una vez y la respuesta de la IA se cortaba:
+    // solo llegaba la primera página o el índice.
+    const scanned = pages.map((t, i) => t.replace(/\s/g, '').length < 60 ? i : -1).filter(i => i >= 0);
+    if (scanned.length) {
+      if (State.settings?.ocr && Providers.canReadFiles()) {
+        try { await this._ocrPages(pdf, scanned, pages, file.name); }
+        catch (e) { console.warn(e); const all = await this.ocr(file, 'application/pdf'); if (all && scanned.length === pages.length) return all; }
+      } else if (scanned.length === pages.length) {
+        return '[PDF escaneado sin texto. Configura Gemini en Ajustes para que la app pueda leerlo (OCR).]';
+      } else toast(scanned.length + ' páginas de ' + file.name + ' son imágenes: configura Gemini en Ajustes para leerlas también.', 'bad');
     }
-    return out;
+    return pages.filter(Boolean).join('\n\n');
+  },
+  // Renderiza cada página escaneada como imagen y la transcribe por lotes
+  async _ocrPages(pdf, idx, pages, name) {
+    const BATCH = 3;
+    for (let b = 0; b < idx.length; b += BATCH) {
+      const group = idx.slice(b, b + BATCH);
+      toast('Leyendo ' + name + ' con IA: páginas ' + (group[0] + 1) + '–' + (group.at(-1) + 1) + ' de ' + pdf.numPages + '…');
+      const files = [];
+      for (const i of group) {
+        const pg = await pdf.getPage(i + 1); const vp = pg.getViewport({ scale: 1 });
+        const scale = Math.min(2, 1600 / Math.max(vp.width, vp.height)); const v = pg.getViewport({ scale });
+        const cv = document.createElement('canvas'); cv.width = Math.round(v.width); cv.height = Math.round(v.height);
+        await pg.render({ canvasContext: cv.getContext('2d'), viewport: v }).promise;
+        files.push({ mime: 'image/jpeg', b64: cv.toDataURL('image/jpeg', 0.82).split(',')[1] });
+        cv.width = cv.height = 0;
+      }
+      const marks = group.map(i => '<<<PÁGINA ' + (i + 1) + '>>>');
+      const txt = await Providers.chat({
+        system: 'Eres un transcriptor exacto. Devuelve SOLO el texto literal de las páginas, en su idioma original, respetando títulos, numeración de apartados, listas y párrafos (un título por línea, línea en blanco entre párrafos). No resumas, no omitas nada y no comentes.',
+        messages: [{ role: 'user', content: 'Transcribe COMPLETAS estas ' + group.length + ' páginas, en orden. Antes del texto de cada página escribe su marca en una línea: ' + marks.join(', ') + '.' }],
+        files
+      });
+      const parts = txt.split(/<<<\s*P[ÁA]GINA\s*(\d+)\s*>>>/i);
+      if (parts.length > 1) { for (let k = 1; k < parts.length; k += 2) { const n = +parts[k] - 1; if (group.includes(n)) pages[n] = parts[k + 1].trim(); } }
+      else pages[group[0]] = txt.trim();
+    }
   },
   async ocr(file, mime) {
     if (!State.settings?.ocr || !Providers.canReadFiles()) return null;

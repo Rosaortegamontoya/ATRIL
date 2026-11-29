@@ -175,7 +175,7 @@ const Temas = {
       else (cur ? cur.body : pre).push(l);
     }
     const preText = pre.join('\n').replace(/^\s*TEMA\s*\d+[^\n]*(\n(?!\s*\n)[^\n]*)?/i, '').trim();   // quita la cabecera «TEMA N…»
-    if (preText.length > 120) secs.unshift({ title: 'Presentación', body: [preText] });
+    if (preText.length > 120) secs.unshift({ title: /(\.{3,}|…{2,})\s*\d{1,3}\s*(\n|$)/.test(preText) ? 'Índice del tema' : 'Presentación', body: [preText] });
     const prevBy = Object.fromEntries(prev.map(s => [s.id, s]));
     return secs.map((s, i) => {
       let title = s.title, weight = null, minutes = null;
@@ -187,25 +187,75 @@ const Temas = {
     }).filter(s => s.title);
   },
   // Detección automática de apartados en un texto (numeración, mayúsculas, palabras clave)
+  // v2.2: reconoce el ÍNDICE del principio (líneas con puntos y nº de página, o títulos que
+  // luego se repiten) y lo agrupa en un solo apartado «Índice del tema», de modo que el
+  // desarrollo completo queda repartido en sus apartados reales aunque la numeración
+  // vuelva a empezar por 1.
   autoMark(text, depth = 1) {
     const raw = (text || '').replace(/\r/g, '').split('\n').map(l => l.replace(/^##\s+/, ''));
     const freq = {}; raw.forEach(l => { const k = l.trim(); if (k) freq[k] = (freq[k] || 0) + 1; });
-    const kw = /^(introducci[oó]n|conclusi[oó]n(es)?|bibliograf[ií]a|webgraf[ií]a|referencias( bibliogr[aá]ficas)?|legislaci[oó]n|normativa|marco (legal|normativo)|justificaci[oó]n|intervenci[oó]n( pr[aá]ctica)?|aplicaci[oó]n pr[aá]ctica)\b/i;
-    let last = 0;
-    return raw.map(line => {
+    const kw = /^(introducci[oó]n|conclusi[oó]n(es)?|bibliograf[ií]a|webgraf[ií]a|referencias( bibliogr[aá]ficas)?|legislaci[oó]n|normativa|marco (legal|normativo|te[oó]rico)|justificaci[oó]n|intervenci[oó]n( pr[aá]ctica)?|aplicaci[oó]n pr[aá]ctica|[ií]ndice|sumario|esquema)\b/i;
+    const tocLine = l => /(\.{3,}|…{2,}|·{3,}|_{3,}|\s{4,})\s*\d{1,3}\s*$/.test(l);     // «1. Introducción ....... 3»
+    let last = 0, lastRoman = 0;
+    const roman = s => { const v = { I: 1, V: 5, X: 10 }; let n = 0; for (let i = 0; i < s.length; i++) { const a = v[s[i]], b = v[s[i + 1]] || 0; n += a < b ? -a : a; } return n; };
+    const marked = raw.map(line => {
       const l = line.trim(); if (!l || l.length > 120 || freq[l] >= 3) return line;
-      const m = l.match(/^(\d{1,2})((?:\.\d{1,2})*)\.?[)\-.]?\s+(\S.*)$/);
+      if (tocLine(l)) return line;                                            // línea de índice: nunca es apartado
+      const m = l.match(/^(\d{1,2})((?:\.\d{1,2})*)\.?[)\-.–]?\s+(\S.*)$/);
       if (m) {
         const n = +m[1], sub = m[2] ? m[2].split('.').filter(Boolean).length : 0, head = m[3];
         const titleLike = !/[;,]$/.test(head) && (head.length < 90) && (!/\.$/.test(head) || U.upperRatio(head) > 0.6);
-        if (sub === 0 && titleLike && (n === last + 1 || (last === 0 && n <= 1))) { last = n; return '## ' + l; }
+        if (sub === 0 && titleLike && (n === last + 1 || (last === 0 && n <= 1) || (n === 1 && last >= 2))) { last = n; return '## ' + l; }   // admite que la numeración vuelva a empezar (índice → desarrollo)
         if (sub > 0 && depth >= 2 && n === last && titleLike) return '## ' + l;
         return line;
       }
+      const r = l.match(/^([IVX]{1,4})[.)\-–]\s+(\S.{2,88})$/);              // I. II. III.
+      if (r) { const n = roman(r[1]); if (n === lastRoman + 1 || (n === 1)) { lastRoman = n; return '## ' + l; } }
       if (kw.test(l) && l.length < 70 && !/[.;,]$/.test(l)) return '## ' + l;
       if (U.upperRatio(l) > 0.85 && l.replace(/[^A-Za-zÁÉÍÓÚÑ]/g, '').length >= 6 && l.length < 90 && !/^TEMA\s*\d+/i.test(l)) return '## ' + l;
       return line;
-    }).join('\n');
+    });
+    return this.foldIndex(marked).join('\n');
+  },
+  // Agrupa en «Índice del tema» los apartados casi vacíos del principio cuyos títulos se repiten después
+  foldIndex(lines) {
+    const heads = []; lines.forEach((l, i) => { if (/^##\s+/.test(l)) heads.push(i); });
+    if (heads.length < 3) return lines;
+    const key = l => U.norm(Temas.clean(l.replace(/^##\s+/, '').replace(/(\.{3,}|…+|\s{4,})\s*\d{1,3}\s*$/, ''))).replace(/[^a-z0-9ñ]+/g, ' ').trim().slice(0, 40);
+    const bodyLen = k => { const a = heads[k] + 1, b = k + 1 < heads.length ? heads[k + 1] : lines.length; return lines.slice(a, b).join('').replace(/\s/g, '').length; };
+    const isIdxTitle = l => /^##\s+(índice|indice|sumario|esquema)\b/i.test(l);
+    let start = -1, end = -1;   // primer y último encabezado que pertenecen al índice
+    for (let k = 0; k < heads.length; k++) {
+      const small = bodyLen(k) < 80, title = key(lines[heads[k]]);
+      const repeated = title && heads.slice(k + 1).some(j => key(lines[j]) === title);
+      if (isIdxTitle(lines[heads[k]]) || (small && repeated)) { if (start < 0) start = k; end = k; } else if (!small || start >= 0 && k - end > 1) break;
+    }
+    if (start < 0 || end - start < 1) return lines;
+    const first = heads[start], stop = end + 1 < heads.length ? heads[end + 1] : lines.length;
+    const block = lines.slice(first, stop).map(l => l.replace(/^##\s+/, '')).filter(l => !/^(índice|indice|sumario|esquema)\s*:?\s*$/i.test(l.trim()));
+    return [...lines.slice(0, first), '## Índice del tema', ...block.map(l => l.trim() ? '- ' + l.trim() : l), ...lines.slice(stop)];
+  },
+  // Divide los apartados largos en bloques de estudio («· parte 1/3») respetando párrafos
+  fragment(text, maxWords = 250) {
+    const lines = (text || '').replace(/\r/g, '').split('\n');
+    const blocks = []; let cur = { head: null, body: [] };
+    for (const l of lines) { if (/^##\s+/.test(l)) { blocks.push(cur); cur = { head: l, body: [] }; } else cur.body.push(l); }
+    blocks.push(cur);
+    const words = s => (s.match(/\S+/g) || []).length;
+    return blocks.map(b => {
+      const body = b.body.join('\n');
+      if (!b.head) return body.trim() ? body : '';          // texto antes del primer apartado: se deja igual
+      const base = b.head ? b.head.replace(/^##\s+/, '').replace(/\s*·\s*parte\s+\d+\/\d+\s*$/i, '').replace(/\s*\[[^\]]+\]\s*$/, '') : 'Tema';
+      const meta = b.head ? (b.head.match(/\s*\[[^\]]+\]\s*$/) || [''])[0] : '';
+      if (words(body) <= maxWords * 1.3) return b.head + '\n' + body;
+      // párrafos (si el PDF no trae líneas en blanco, se usan frases)
+      let paras = body.split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
+      if (paras.length < 2) paras = U.sentences(body);
+      const parts = []; let acc = [];
+      for (const p of paras) { if (acc.length && words(acc.join(' ')) + words(p) > maxWords) { parts.push(acc); acc = []; } acc.push(p); }
+      if (acc.length) parts.push(acc);
+      return parts.map((p, i) => '## ' + base + ' · parte ' + (i + 1) + '/' + parts.length + (i === 0 ? meta : '') + '\n' + p.join('\n\n')).join('\n\n');
+    }).filter(Boolean).join('\n\n');
   },
   async aiMark(text) {
     const res = await Providers.json({
@@ -353,6 +403,7 @@ const TemarioUI = {
           <button class="btn" id="tAuto">✨ Detectar apartados</button>
           <button class="btn" id="tAuto2">Detectar incluyendo subapartados</button>
           <button class="btn" id="tAI">🤖 Dividir con IA</button>
+          <button class="btn" id="tFrag" title="Parte los apartados largos en bloques de unas 250 palabras para estudiarlos uno a uno">✂️ Fragmentar en bloques</button>
           <button class="btn ghost" id="tClear">Quitar marcas</button>
         </div>
         <textarea id="tText" class="editor" placeholder="Aquí aparecerá el texto del tema…">${esc(t.text || '')}</textarea>
@@ -380,6 +431,12 @@ const TemarioUI = {
     $('#tAuto').onclick = () => { ta.value = Temas.autoMark(ta.value, 1); preview(); };
     $('#tAuto2').onclick = () => { ta.value = Temas.autoMark(ta.value, 2); preview(); };
     $('#tClear').onclick = () => { ta.value = ta.value.replace(/^##\s+/gm, ''); preview(); };
+    $('#tFrag').onclick = async () => {
+      const n = await modal('Fragmentar el tema', '<p style="font-size:14px">Los apartados largos se dividen en bloques («· parte 1/3») sin cortar párrafos. Cada bloque tendrá su propio repaso. Si el texto aún no tiene apartados, se detectan primero.</p><div class="field"><label>Tamaño de cada bloque</label><select id="fragN"><option value="150">Corto · ~150 palabras</option><option value="250" selected>Medio · ~250 palabras</option><option value="400">Largo · ~400 palabras</option></select></div>', [{ label: 'Cancelar', value: false }, { label: 'Fragmentar', cls: 'primary', value: true }]);
+      if (!n) return; const size = +($('#fragN')?.value || 250);
+      if (!/^##\s+/m.test(ta.value)) ta.value = Temas.autoMark(ta.value, 1);
+      ta.value = Temas.fragment(ta.value, size); preview(); toast('Tema fragmentado. Revisa los bloques y guarda.', 'ok');
+    };
     $('#tAI').onclick = async () => {
       if (!Eval.hasAI()) return toast('Configura la IA en Ajustes', 'bad');
       const b = $('#tAI'); b.disabled = true; b.textContent = 'Dividiendo…';
@@ -431,7 +488,7 @@ const TemarioUI = {
       </div>
 
       <div class="card"><h3>Historial</h3>${attempts.length ? attempts.slice(0, 8).map(a => `<div class="doc-row"><div class="ic">${a.score != null ? (+a.score).toFixed(1) : '·'}</div><div class="info"><b>${esc(a.label)}</b><span>${fmtDate(a.at)}${a.durationSec ? ' · ' + U.mins(a.durationSec) : ''}</span></div></div>`).join('') : '<p class="muted small">Aún sin intentos.</p>'}</div>
-      <div class="row" style="margin-top:12px"><button class="btn" id="edit">✏️ Editar tema y apartados</button><button class="btn ghost" id="listen">🔊 Escuchar el tema entero</button></div>`;
+      <div class="row wrap" style="margin-top:12px"><button class="btn primary" id="studyAll">📖 Estudiar el tema entero por bloques</button><button class="btn" id="edit">✏️ Editar tema y apartados</button><button class="btn ghost" id="listen">🔊 Escuchar el tema entero</button></div>`;
     $('#bk').onclick = () => this.renderList();
     $('#edit').onclick = () => this.edit(id);
     $('#listen').onclick = () => { if (Lector.playing) { Lector.stop(); $('#listen').textContent = '🔊 Escuchar el tema entero'; } else { Lector.read(t.sections.map(s => s.title + '. ' + s.text).join('\n'), () => $('#listen') && ($('#listen').textContent = '🔊 Escuchar el tema entero')); $('#listen').textContent = '⏹ Parar lectura'; } };
@@ -441,6 +498,7 @@ const TemarioUI = {
     $('#selDue').onclick = () => { set(s => SRS.isDue(s) || !s.srs); if (!boxes().some(b => b.checked)) toast('Nada pendiente hoy en este tema 🎉'); };
     $('#selWeak').onclick = () => set(s => s.srs?.score != null && s.srs.score < 7);
     $('#selRnd').onclick = () => { const k = Math.floor(Math.random() * t.sections.length); set((s, i) => i === k); };
+    $('#studyAll') && ($('#studyAll').onclick = () => Entreno.start(t, 'estudiar', t.sections.map(x => x.id)));
     $$('.train', r).forEach(b => b.onclick = () => {
       const m = b.dataset.m; const ids = boxes().filter(x => x.checked).map(x => x.value);
       if (['estudiar', 'huecos', 'recordar', 'tarjetas'].includes(m) && !ids.length) return toast('Marca uno o varios apartados (o pulsa «Uno al azar»)', 'bad');
@@ -455,19 +513,26 @@ const TemarioUI = {
 const Entreno = {
   ctx: null,
   root() { return this._host || $('#temarioRoot'); },
+  // Las sesiones de lectura («Estudiar») también quedan en el registro de sesiones
+  async logStudy() {
+    const c = this.ctx; if (!c || c.mode !== 'estudiar' || c.logged) return; c.logged = true;
+    const sec = Math.round((Date.now() - c.started) / 1000); if (sec < 20) return;
+    try { await this.saveAttempt(c.t, 'Estudiar (lectura)', null); } catch (e) { console.warn(e); }
+  },
   async start(t, mode, ids, queue) {
-    Lector.stop(); Dictado.stop(); Timer.stop();
+    Lector.stop(); Dictado.stop(); Timer.stop(); await this.logStudy();
     this.ctx = { t, mode, ids, queue, started: Date.now() };
     Estudio._skipList = true; UI.go(queue ? 'repaso' : 'temario'); Estudio._skipList = false;
     const host = queue ? $('#repasoRoot') : $('#temarioRoot'); this._host = host;
     const fn = this['_' + mode]; if (fn) await fn.call(this, t, ids); window.scrollTo(0, 0); $('#main').scrollTop = 0;
   },
-  back() { Lector.stop(); Dictado.stop(); Timer.stop(); if (this.ctx?.queue) return UI.go('repaso'); TemarioUI.detail(this.ctx.t.id); },
+  back() { Lector.stop(); Dictado.stop(); Timer.stop(); this.logStudy(); if (this.ctx?.queue) return UI.go('repaso'); TemarioUI.detail(this.ctx.t.id); },
   secs(t, ids) { return t.sections.filter(s => !ids || !ids.length || ids.includes(s.id)); },
   head(title, sub) { return `<button class="btn ghost back" id="bk">← ${this.ctx?.queue ? 'Repaso de hoy' : 'Volver al tema'}</button><div class="view-head"><div class="eyebrow">${esc(sub)}</div><h1 style="font-size:clamp(20px,3.6vw,28px)">${esc(title)}</h1></div>`; },
   bindBack() { $('#bk').onclick = () => this.back(); },
   async saveAttempt(t, label, score, extra = {}) {
-    await DB.put('attempts', { id: uid(), profileId: State.profile.id, itemId: t.id, kind: 'tema', label, score, durationSec: Math.round((Date.now() - this.ctx.started) / 1000), at: Date.now(), ...extra });
+    const ids = this.ctx?.ids || []; const apartados = (t.sections || []).filter(s => ids.includes(s.id)).map(s => Temas.clean(s.title));
+    await DB.put('attempts', { id: uid(), profileId: State.profile.id, itemId: t.id, kind: 'tema', itemTitle: (t.num ? t.num + '. ' : '') + t.title, apartados, label, score, durationSec: Math.round((Date.now() - this.ctx.started) / 1000), at: Date.now(), ...extra });
   },
   // Botones de autoevaluación → repaso espaciado
   gradeBar(t, secIds, score, after) {
@@ -485,26 +550,42 @@ const Entreno = {
   },
 
   /* 📖 Estudiar: leer, escuchar, primeras letras */
+  // Trocea un texto en páginas de ~N palabras sin cortar párrafos (para estudiar un apartado largo por partes)
+  pages(text, n = 220) {
+    const w = s => (s.match(/\S+/g) || []).length;
+    let paras = (text || '').split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
+    if (paras.length < 2 && w(text) > n * 1.3) paras = U.sentences(text);
+    const out = []; let acc = [];
+    for (const p of paras) { if (acc.length && w(acc.join(' ')) + w(p) > n) { out.push(acc.join('\n\n')); acc = []; } acc.push(p); }
+    if (acc.length) out.push(acc.join('\n\n'));
+    return out.length ? out : [text || ''];
+  },
   async _estudiar(t, ids) {
-    const secs = this.secs(t, ids); let i = 0, mode = 'texto';
+    const secs = this.secs(t, ids); let i = 0, pg = 0, mode = 'texto';
+    const size = () => +(State.settings.studyChunk || 220);
     const draw = () => {
-      const s = secs[i];
-      const body = mode === 'letras' ? this.firstLetters(s.text) : esc(s.text);
-      this.root().innerHTML = this.head(s.title, 'Estudiar · ' + (i + 1) + ' de ' + secs.length) + `
+      const s = secs[i]; const pgs = this.pages(s.text, size()); pg = Math.min(pg, pgs.length - 1);
+      const txt = pgs[pg];
+      const body = mode === 'letras' ? this.firstLetters(txt) : esc(txt);
+      const lastPage = pg === pgs.length - 1, lastSec = i === secs.length - 1;
+      const bar = pgs.length > 1 ? `<div class="gauge" style="margin:6px 0 10px"><div class="top"><span class="small">Bloque ${pg + 1} de ${pgs.length} de este apartado</span><b class="small">${Math.round((pg + 1) / pgs.length * 100)}%</b></div><div class="bar"><i style="width:${(pg + 1) / pgs.length * 100}%"></i></div></div>` : '';
+      this.root().innerHTML = this.head(s.title, 'Estudiar · apartado ' + (i + 1) + ' de ' + secs.length) + `
         <div class="row wrap sticky-tools"><div class="seg"><button data-v="texto" class="${mode === 'texto' ? 'on' : ''}">Texto</button><button data-v="letras" class="${mode === 'letras' ? 'on' : ''}">Primeras letras</button></div>
-          <button class="btn" id="play">${Lector.playing ? '⏹ Parar' : '🔊 Escuchar'}</button></div>
-        <div class="card reading">${body}</div>
-        <div class="row between"><button class="btn" id="prev" ${i === 0 ? 'disabled' : ''}>← Anterior</button>
-          ${i < secs.length - 1 ? '<button class="btn primary" id="next">Siguiente →</button>' : '<button class="btn primary" id="toRec">🧠 Ahora recuérdalo</button>'}</div>
+          <button class="btn" id="play">${Lector.playing ? '⏹ Parar' : '🔊 Escuchar'}</button>
+          <select id="pgSize" style="width:auto" title="Tamaño del bloque de lectura">${[[120, 'Bloques cortos'], [220, 'Bloques medios'], [400, 'Bloques largos'], [100000, 'Apartado entero']].map(([v, l]) => `<option value="${v}" ${v === size() ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+        ${bar}<div class="card reading">${body}</div>
+        <div class="row between"><button class="btn" id="prev" ${i === 0 && pg === 0 ? 'disabled' : ''}>← Anterior</button>
+          ${!lastPage ? '<button class="btn primary" id="next">Siguiente bloque →</button>' : !lastSec ? '<button class="btn primary" id="next">Siguiente apartado →</button>' : '<button class="btn primary" id="toRec">🧠 Ahora recuérdalo</button>'}</div>
         <div id="gb"></div>`;
       this.bindBack();
       $$('.seg button').forEach(b => b.onclick = () => { mode = b.dataset.v; draw(); });
-      $('#play').onclick = () => { if (Lector.playing) { Lector.stop(); draw(); } else { Lector.read(s.title + '. ' + s.text, () => { const p = $('#play'); if (p) p.textContent = '🔊 Escuchar'; }); $('#play').textContent = '⏹ Parar'; } };
-      $('#prev').onclick = () => { Lector.stop(); i--; draw(); };
-      $('#next') && ($('#next').onclick = () => { Lector.stop(); i++; draw(); });
+      $('#play').onclick = () => { if (Lector.playing) { Lector.stop(); draw(); } else { Lector.read((pg === 0 ? s.title + '. ' : '') + txt, () => { const p = $('#play'); if (p) p.textContent = '🔊 Escuchar'; }); $('#play').textContent = '⏹ Parar'; } };
+      $('#pgSize').onchange = e => { State.settings.studyChunk = +e.target.value; State.saveSettings(); pg = 0; Lector.stop(); draw(); };
+      $('#prev').onclick = () => { Lector.stop(); if (pg > 0) pg--; else { i--; pg = 999; } draw(); };
+      $('#next') && ($('#next').onclick = () => { Lector.stop(); if (!lastPage) pg++; else { i++; pg = 0; } draw(); window.scrollTo(0, 0); $('#main').scrollTop = 0; });
       $('#toRec') && ($('#toRec').onclick = () => this.start(t, 'recordar', secs.map(x => x.id), this.ctx.queue));
       $$('.reading .fl').forEach(w => w.onclick = () => w.classList.toggle('show'));
-      if (this.ctx.queue && i === secs.length - 1) { const g = this.gradeBar(t, secs.map(x => x.id), null); $('#gb').innerHTML = g.html; g.bind(); }
+      if (this.ctx.queue && lastSec && lastPage) { const g = this.gradeBar(t, secs.map(x => x.id), null); $('#gb').innerHTML = g.html; g.bind(); }
     };
     draw();
   },
@@ -910,7 +991,7 @@ const Supuestos = {
       const b = $('#corr'); b.disabled = true; b.textContent = 'Corrigiendo…';
       const r = await this.evaluate(s, cfg, answers);
       b.disabled = false; b.textContent = 'Corregir de nuevo';
-      await DB.put('attempts', { id: uid(), profileId: State.profile.id, itemId: s.id, kind: 'supuesto', label: cfg.label, score: r.nota, answer: answers, eval: r, durationSec: Math.round((Date.now() - started) / 1000), at: Date.now() });
+      await DB.put('attempts', { id: uid(), profileId: State.profile.id, itemId: s.id, kind: 'supuesto', itemTitle: s.title, label: cfg.label, score: r.nota, answer: answers, eval: r, durationSec: Math.round((Date.now() - started) / 1000), at: Date.now() });
       s.lastScore = r.nota; await DB.put('supuestos', s); U.draft.del(key);
       $('#res').innerHTML = this.evalHtml(r); $('#res').scrollIntoView({ behavior: 'smooth' });
     };
@@ -952,7 +1033,7 @@ const Estudio = {
     this.onView('inicio');
   },
   async onView(v) {
-    if (v !== 'temario' && v !== 'repaso') { Dictado.stop(); Lector.stop(); }
+    if (v !== 'temario' && v !== 'repaso') { Dictado.stop(); Lector.stop(); Entreno.logStudy(); }
     // Las pantallas de entrenamiento reutilizan identificadores: solo una puede existir a la vez
     for (const [view, id] of [['temario', 'temarioRoot'], ['repaso', 'repasoRoot'], ['supuestos', 'supRoot']]) if (view !== v) { const r = $('#' + id); if (r) r.innerHTML = ''; }
     if (v !== 'temario' && v !== 'repaso' && v !== 'supuestos') Timer.stop();
