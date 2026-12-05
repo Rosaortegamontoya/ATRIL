@@ -913,8 +913,7 @@ const UI = {
   },
   async handleFiles(files) {
     if (!State.profile) { toast('Crea un perfil primero', 'bad'); return; }
-    const folder = Lib.folder === 'todo' ? 'otros' : Lib.folder;
-    for (const f of files) { toast('Procesando ' + f.name + '… (carpeta ' + Lib.NAMES[folder] + ')'); try { await Docs.ingest(f, folder); } catch (e) { toast('Error con ' + f.name, 'bad'); } }
+    for (const f of files) { const folder = Lib.folder === 'todo' ? Lib.guess(f.name) : Lib.folder; toast('Procesando ' + f.name + '… (carpeta ' + Lib.NAMES[folder] + ')'); try { await Docs.ingest(f, folder); } catch (e) { toast('Error con ' + f.name, 'bad'); } }
     renderDocs();
   },
   /* --- stats --- */
@@ -961,11 +960,38 @@ async function renderRagPicker() {
     ? ready.map(d => `<label class="tag" style="cursor:pointer;margin:0 6px 6px 0"><input type="checkbox" value="${d.id}" style="width:auto;margin-right:6px"/>${esc(d.name)}</label>`).join('')
     : '<span class="muted" style="font-size:13px">No hay documentos indexados. Súbelos en la Biblioteca para usarlos como apoyo.</span>';
 }
-/* ---------- Carpetas de la Biblioteca (v2.4): Temas · Supuestos · Otros ---------- */
+/* ---------- Carpetas de la Biblioteca (v2.5): Temas · Supuestos · Unidades · Programación · Normativa · Otros + carpetas propias ---------- */
 const Lib = {
   folder: 'temas',
-  NAMES: { temas: 'Temas', supuestos: 'Supuestos', otros: 'Otros documentos' },
-  ICONS: { temas: '📚', supuestos: '🧩', otros: '📁' },
+  BASE_NAMES: { temas: 'Temas', supuestos: 'Supuestos', unidades: 'Unidades de intervención', programacion: 'Programación', normativa: 'Normativa', otros: 'Otros documentos' },
+  BASE_ICONS: { temas: '📚', supuestos: '🧩', unidades: '🧭', programacion: '📋', normativa: '⚖️', otros: '📁' },
+  NAMES: {}, ICONS: {}, custom: [],
+  // Carga las carpetas propias del perfil (se guardan en la app y viajan en la copia de seguridad)
+  async load() {
+    this.custom = State.profile ? ((await DB.get('kv', 'folders:' + State.profile.id))?.v || []) : [];
+    const n = { ...this.BASE_NAMES }, i = { ...this.BASE_ICONS }; delete n.otros; delete i.otros;
+    this.custom.forEach(c => { n[c.id] = c.name; i[c.id] = c.icon || '🗂'; });
+    n.otros = this.BASE_NAMES.otros; i.otros = this.BASE_ICONS.otros;
+    this.NAMES = n; this.ICONS = i;
+    if (!this.NAMES[this.folder] && this.folder !== 'todo') this.folder = 'temas';
+  },
+  async addFolder() {
+    const name = (prompt('Nombre de la nueva carpeta (por ejemplo: Esquemas, Fichas, Exposición oral…)') || '').trim();
+    if (!name) return;
+    const icon = (prompt('Emoji para la carpeta (opcional)', '🗂') || '🗂').trim().slice(0, 4);
+    const id = 'c_' + uid();
+    this.custom.push({ id, name, icon });
+    await DB.put('kv', { k: 'folders:' + State.profile.id, v: this.custom });
+    this.folder = id; toast('Carpeta «' + name + '» creada', 'ok'); renderDocs();
+  },
+  async delFolder(id) {
+    const c = this.custom.find(x => x.id === id); if (!c) return;
+    if (!await modal('Eliminar carpeta', '<p style="font-size:14px">Se elimina la carpeta «' + esc(c.name) + '». Sus documentos <b>no se borran</b>: pasan a «Otros documentos».</p>', [{ label: 'Cancelar', value: false }, { label: 'Eliminar carpeta', cls: 'danger', value: true }])) return;
+    for (const d of await DB.byIndex('docs', 'profile', State.profile.id)) if (d.folder === id) { d.folder = 'otros'; await DB.put('docs', d); }
+    this.custom = this.custom.filter(x => x.id !== id);
+    await DB.put('kv', { k: 'folders:' + State.profile.id, v: this.custom });
+    this.folder = 'otros'; renderDocs();
+  },
   // Carpeta de un documento: la que tenga guardada o, si es antiguo, la que se deduce de su uso o su nombre
   async refs() {
     const pid = State.profile.id, r = { temas: new Set(), supuestos: new Set() };
@@ -973,16 +999,25 @@ const Lib = {
     (await DB.byIndex('supuestos', 'profile', pid)).forEach(x => x.docId && r.supuestos.add(x.docId));
     return r;
   },
+  guess(name) {
+    if (/programaci[oó]n|\bPGA\b|plan (anual )?de actuaci[oó]n|\bPAO\b/i.test(name)) return 'programacion';
+    if (/unidad(es)? de intervenci[oó]n|\bunidad\b|\bUI\s?\d|\bUDI?\b|\bUAO\b|intervenci[oó]n\s?\d/i.test(name)) return 'unidades';
+    if (/supuesto|caso[s]? pr[aá]ctico|pr[aá]ctico/i.test(name)) return 'supuestos';
+    if (/\btema\b|^t\s?\d|temario/i.test(name)) return 'temas';
+    if (/\bley\b|decreto|\borden\b|resoluci[oó]n|LOMLOE|LOE\b|normativa|\bBOE\b|\bDOCM\b|instrucciones/i.test(name)) return 'normativa';
+    return 'otros';
+  },
   of(d, r) {
     if (d.folder && this.NAMES[d.folder]) return d.folder;
+    const g = this.guess(d.name);
+    if (g !== 'otros' && g !== 'normativa') return g;
     if (r?.temas.has(d.id)) return 'temas';
     if (r?.supuestos.has(d.id)) return 'supuestos';
-    if (/supuesto|caso[s]? pr[aá]ctico|pr[aá]ctico/i.test(d.name)) return 'supuestos';
-    if (/\btema\b|^t\s?\d|temario/i.test(d.name)) return 'temas';
-    return 'otros';
+    return g;
   },
   // Lista de documentos para los desplegables, agrupada por carpeta (la indicada primero)
   async options(first = 'temas') {
+    await this.load();
     const docs = (await DB.byIndex('docs', 'profile', State.profile.id)).sort((a, b) => a.name.localeCompare(b.name, 'es'));
     const r = await this.refs(); const order = [first, ...Object.keys(this.NAMES).filter(k => k !== first)];
     return order.map(f => { const list = docs.filter(d => this.of(d, r) === f); return list.length ? `<optgroup label="${this.ICONS[f]} ${this.NAMES[f]}">${list.map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join('')}</optgroup>` : ''; }).join('');
@@ -1001,31 +1036,40 @@ async function renderDocs() {
   if (!State.profile) { $('#docList').innerHTML = '<div class="empty">Crea un perfil para tener biblioteca.</div>'; return; }
   const q = ($('#docSearch').value || '').toLowerCase();
   const all = (await DB.byIndex('docs', 'profile', State.profile.id)).sort((a, b) => b.added - a.added);
+  await Lib.load();
   const r = await Lib.refs(); all.forEach(d => d._f = Lib.of(d, r));
   const count = f => all.filter(d => f === 'todo' || d._f === f).length;
   const tabs = $('#docFolders');
   if (tabs) {
-    tabs.innerHTML = [...Object.keys(Lib.NAMES), 'todo'].map(f => `<button data-f="${f}" class="${Lib.folder === f ? 'on' : ''}">${f === 'todo' ? '🗂 Todo' : Lib.ICONS[f] + ' ' + Lib.NAMES[f]} <span class="muted">(${count(f)})</span></button>`).join('');
-    $$('#docFolders button').forEach(b => b.onclick = () => { Lib.folder = b.dataset.f; renderDocs(); });
+    tabs.innerHTML = [...Object.keys(Lib.NAMES), 'todo'].map(f => `<button data-f="${f}" class="${Lib.folder === f ? 'on' : ''}">${f === 'todo' ? '🗂 Todo' : Lib.ICONS[f] + ' ' + Lib.NAMES[f]} <span class="muted">(${count(f)})</span></button>`).join('')
+      + `<button data-add="1" title="Crear una carpeta propia">＋ Carpeta</button>`
+      + (Lib.custom.some(c => c.id === Lib.folder) ? `<button data-del="1" title="Eliminar esta carpeta (los documentos no se borran)" style="color:var(--bad,#e66)">🗑 Quitar carpeta</button>` : '');
+    $$('#docFolders button').forEach(b => b.onclick = () => {
+      if (b.dataset.add) return Lib.addFolder();
+      if (b.dataset.del) return Lib.delFolder(Lib.folder);
+      Lib.folder = b.dataset.f; renderDocs();
+    });
   }
-  const dzf = $('#dzFolder'); if (dzf) dzf.textContent = 'Se guardarán en la carpeta: ' + Lib.NAMES[Lib.folder === 'todo' ? 'otros' : Lib.folder];
+  const dzf = $('#dzFolder'); if (dzf) dzf.textContent = (Lib.folder === 'todo' ? 'En «Todo», cada archivo va a la carpeta que corresponda por su nombre' : 'Se guardarán en la carpeta: ' + Lib.NAMES[Lib.folder]);
   let docs = all.filter(d => Lib.folder === 'todo' || d._f === Lib.folder);
   if (q) docs = docs.filter(d => d.name.toLowerCase().includes(q));
   $('#docCount').textContent = all.length ? '· ' + all.length : '';
-  const emptyMsg = { temas: 'No hay temas en esta carpeta. Sube aquí tus temas en PDF o Word.', supuestos: 'No hay supuestos en esta carpeta. Sube aquí los supuestos de convocatorias o de tu academia.', otros: 'Aquí van la normativa, los apuntes y cualquier otro material.', todo: 'Biblioteca vacía. Sube tus documentos arriba.' };
+  const emptyMsg = { temas: 'No hay temas en esta carpeta. Sube aquí tus temas en PDF o Word.', supuestos: 'No hay supuestos en esta carpeta. Sube aquí los supuestos de convocatorias o de tu academia.', unidades: 'Sube aquí tus 12 unidades de intervención (PDF o Word). Podrás estudiarlas por partes como un tema.', programacion: 'Sube aquí tu Programación anual del EOA. Podrás estudiarla y ensayarla por apartados.', normativa: 'Aquí van leyes, decretos, órdenes e instrucciones.', otros: 'Aquí van los apuntes y cualquier otro material.', todo: 'Biblioteca vacía. Sube tus documentos arriba.' };
+  const emptyFor = f => emptyMsg[f] || 'Carpeta vacía. Sube aquí tus archivos.';
   $('#docList').innerHTML = docs.length ? docs.map(d => {
     const color = d.indexed ? (d.vector ? 'var(--ok)' : 'var(--warn)') : 'var(--text-mute)';
     const title = d.indexed ? (d.vector ? 'Indexado (vectorial) · ' + d.chunkCount + ' fragmentos' : 'Indexado (local) · ' + d.chunkCount + ' fragmentos') : 'Indexando…';
     const used = r.temas.has(d.id) ? ' · usado en el temario' : r.supuestos.has(d.id) ? ' · usado en supuestos' : '';
     const act = d._f === 'temas' ? `<button class="btn sm" onclick="docToTema('${d.id}')" title="Crear un tema con este documento">📚 Crear tema</button>`
-      : d._f === 'supuestos' ? `<button class="btn sm" onclick="docToSupuestos('${d.id}')" title="Extraer los supuestos de este documento">🧩 Extraer supuestos</button>` : '';
+      : d._f === 'supuestos' ? `<button class="btn sm" onclick="docToSupuestos('${d.id}')" title="Extraer los supuestos de este documento">🧩 Extraer supuestos</button>`
+      : (d._f === 'unidades' || d._f === 'programacion') ? `<button class="btn sm" onclick="docToTema('${d.id}')" title="Estudiar este documento por partes, igual que un tema">📖 Estudiar por partes</button>` : '';
     return `<div class="doc-row" style="flex-wrap:wrap"><div class="ic">${d.type.slice(0, 4).toUpperCase()}</div>
       <div class="info"><b>${esc(d.name)}</b><span>${bytes(d.size)} · ${d.chars.toLocaleString('es')} caracteres · ${title}${used}</span></div>
       <span class="rag-dot" style="background:${color}" title="${title}"></span>
       <div class="row" style="gap:6px;flex-wrap:wrap">${act}
         <select class="sm" style="width:auto;padding:6px 8px" title="Mover a otra carpeta" onchange="moveDoc('${d.id}', this.value)">${Object.keys(Lib.NAMES).map(f => `<option value="${f}" ${d._f === f ? 'selected' : ''}>${Lib.ICONS[f]} ${Lib.NAMES[f]}</option>`).join('')}</select>
         <button class="btn ghost sm" onclick="delDoc('${d.id}')">Eliminar</button></div></div>`;
-  }).join('') : `<div class="empty">${q ? 'Ningún documento coincide con la búsqueda.' : emptyMsg[Lib.folder]}</div>`;
+  }).join('') : `<div class="empty">${q ? 'Ningún documento coincide con la búsqueda.' : emptyFor(Lib.folder)}</div>`;
 }
 async function delDoc(id) {
   if (!await modal('Eliminar documento', '<p style="font-size:14px">Se borrará el documento y su texto. Los temas que lo usen conservarán su copia.</p>', [{ label: 'Cancelar', value: false }, { label: 'Eliminar', cls: 'danger', value: true }])) return;
@@ -1106,6 +1150,7 @@ async function exportData() {
   data.texts = []; for (const d of data.docs) { const t = await DB.get('texts', d.id); if (t) data.texts.push(t); }
   data.chunks = await DB.byIndex('chunks', 'profile', pid);
   const s = { ...State.settings }; delete s.apiKey; data.settings = s;   // la clave NO se exporta
+  data.folders = (await DB.get('kv', 'folders:' + pid))?.v || [];
   const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
   const a = el('a', { href: URL.createObjectURL(blob), download: 'atril-copia-' + State.profile.name.replace(/\s+/g, '_') + '-' + new Date().toISOString().slice(0, 10) + '.json' });
   document.body.appendChild(a); a.click(); a.remove();
@@ -1121,6 +1166,7 @@ async function importData(file) {
     await DB.put('profiles', d.profile);
     for (const st of ['docs', 'sessions', 'temas', 'supuestos', 'attempts', 'texts', 'chunks']) for (const x of (d[st] || [])) await DB.put(st, x);
     if (d.settings) { const cur = (await DB.get('kv', 'p:' + d.profile.id))?.v || {}; await DB.put('kv', { k: 'p:' + d.profile.id, v: { ...d.settings, apiKey: cur.apiKey || State.settings?.apiKey || '' } }); }
+    if (Array.isArray(d.folders) && d.folders.length) { const cur = (await DB.get('kv', 'folders:' + d.profile.id))?.v || []; const ids = new Set(cur.map(c => c.id)); await DB.put('kv', { k: 'folders:' + d.profile.id, v: [...cur, ...d.folders.filter(c => !ids.has(c.id))] }); }
     await DB.put('kv', { k: 'lastProfile', v: d.profile.id });
     toast('Copia importada ✓', 'ok'); setTimeout(() => location.reload(), 800);
   } catch (e) { toast('No se pudo importar: ' + e.message, 'bad'); }
