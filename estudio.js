@@ -515,9 +515,10 @@ const TemarioUI = {
       </div>
 
       <div class="card"><h3>Historial</h3>${attempts.length ? attempts.slice(0, 8).map(a => `<div class="doc-row"><div class="ic">${a.score != null ? (+a.score).toFixed(1) : '·'}</div><div class="info"><b>${esc(a.label)}</b><span>${fmtDate(a.at)}${a.durationSec ? ' · ' + U.mins(a.durationSec) : ''}</span></div></div>`).join('') : '<p class="muted small">Aún sin intentos.</p>'}</div>
-      <div class="row wrap" style="margin-top:12px"><button class="btn primary" id="studyAll">📖 Estudiar el tema entero por bloques</button><button class="btn" id="edit">✏️ Editar tema y apartados</button><button class="btn ghost" id="listen">🔊 Escuchar el tema entero</button></div>`;
+      <div class="row wrap" style="margin-top:12px"><button class="btn primary" id="studyAll">📖 Estudiar el tema entero por bloques</button><button class="btn" id="edit">✏️ Editar tema y apartados</button><button class="btn ghost" id="listen">🔊 Escuchar el tema entero</button><button class="btn ghost" id="vozT">🎚 Voz</button></div>`;
     $('#bk').onclick = () => this.renderList();
     $('#edit').onclick = () => this.edit(id);
+    $('#vozT') && ($('#vozT').onclick = () => Locutor.panel());
     $('#listen').onclick = () => { if (Lector.playing) { Lector.stop(); $('#listen').textContent = '🔊 Escuchar el tema entero'; } else { Lector.read(t.sections.map(s => s.title + '. ' + s.text).join('\n'), () => $('#listen') && ($('#listen').textContent = '🔊 Escuchar el tema entero')); $('#listen').textContent = '⏹ Parar lectura'; } };
     const boxes = () => $$('.sec-list input', r);
     const set = f => boxes().forEach((b, i) => b.checked = f(t.sections[i], i));
@@ -599,6 +600,8 @@ const Entreno = {
       this.root().innerHTML = this.head(s.title, 'Estudiar · apartado ' + (i + 1) + ' de ' + secs.length) + `
         <div class="row wrap sticky-tools"><div class="seg"><button data-v="texto" class="${mode === 'texto' ? 'on' : ''}">Texto</button><button data-v="letras" class="${mode === 'letras' ? 'on' : ''}">Primeras letras</button></div>
           <button class="btn" id="play">${Lector.playing ? '⏹ Parar' : '🔊 Escuchar'}</button>
+          <button class="btn" id="voz" title="Voz, velocidad y pausas">🎚 Voz</button>
+          <button class="btn sm" id="vel" title="Cambiar velocidad">${(+(State.settings.voiceRate || 1)).toFixed(2).replace('.', ',').replace(/0$/, '')}×</button>
           <select id="pgSize" style="width:auto" title="Tamaño del bloque de lectura">${[[120, 'Bloques cortos'], [220, 'Bloques medios'], [400, 'Bloques largos'], [100000, 'Apartado entero']].map(([v, l]) => `<option value="${v}" ${v === size() ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
         ${bar}<div class="card reading">${body}</div>
         <div class="row between"><button class="btn" id="prev" ${i === 0 && pg === 0 ? 'disabled' : ''}>← Anterior</button>
@@ -607,6 +610,8 @@ const Entreno = {
       this.bindBack();
       $$('.seg button').forEach(b => b.onclick = () => { mode = b.dataset.v; draw(); });
       $('#play').onclick = () => { if (Lector.playing) { Lector.stop(); draw(); } else { Lector.read((pg === 0 ? s.title + '. ' : '') + txt, () => { const p = $('#play'); if (p) p.textContent = '🔊 Escuchar'; }); $('#play').textContent = '⏹ Parar'; } };
+      $('#voz').onclick = () => Locutor.panel(() => { const v = $('#vel'); if (v) v.textContent = Locutor.rate().toFixed(2).replace('.', ',').replace(/0$/, '') + '×'; });
+      $('#vel').onclick = () => { const steps = [0.8, 0.9, 1, 1.1, 1.25, 1.4, 1.6]; const cur = Locutor.rate(); const n = steps.find(x => x > cur + 0.01) || steps[0]; Locutor.setRate(n); $('#vel').textContent = n.toFixed(2).replace('.', ',').replace(/0$/, '') + '×'; toast('Velocidad ' + $('#vel').textContent + (Locutor.engine() === 'device' && Locutor.playing ? ' (desde la siguiente frase)' : '')); };
       $('#pgSize').onchange = e => { State.settings.studyChunk = +e.target.value; State.saveSettings(); pg = 0; Lector.stop(); draw(); };
       $('#prev').onclick = () => { Lector.stop(); if (pg > 0) pg--; else { i--; pg = 999; } draw(); };
       $('#next') && ($('#next').onclick = () => { Lector.stop(); if (!lastPage) pg++; else { i++; pg = 0; } draw(); window.scrollTo(0, 0); $('#main').scrollTop = 0; });

@@ -376,8 +376,7 @@ details summary{cursor:pointer;font-weight:600}
         <h3>Lectura, voz y accesibilidad</h3>
         <div class="grid cols-2 tight">
           <div class="field"><label>Tamaño del texto</label><select id="fontScale"><option value="0.92">Pequeño</option><option value="1">Normal</option><option value="1.12">Grande</option><option value="1.25">Muy grande</option></select></div>
-          <div class="field"><label>Voz de lectura</label><select id="voiceSel"></select></div>
-          <div class="field"><label>Velocidad de lectura</label><select id="voiceRate"><option value="0.8">Lenta</option><option value="0.9">Pausada</option><option value="1">Normal</option><option value="1.15">Rápida</option><option value="1.3">Muy rápida</option></select></div>
+          <div class="field"><label>Voz y velocidad de lectura</label><button class="btn" id="vozAjustes" type="button">🎚 Elegir voz, velocidad y pausas</button><p class="hint" id="vozSummary" style="margin:6px 0 0"></p></div>
           <label class="chk"><input type="checkbox" id="autoSpeak"/> La IA habla en voz alta en los ensayos orales</label>
         </div>
         <button class="btn" id="themeToggle">Cambiar tema</button>
@@ -398,6 +397,7 @@ details summary{cursor:pointer;font-weight:600}
 <script src="config.js"></script>
 <script src="app.js"></script>
 <script src="estudio.js"></script>
+<script src="locutor.js"></script>
 <script src="sync.js"></script>
 </body>
 </html>

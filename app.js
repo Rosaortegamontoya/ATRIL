@@ -871,8 +871,9 @@ const UI = {
     $('#chatModel').onchange = e => { s().chatModel = e.target.value.trim(); State.saveSettings(); };
     $('#embModel').onchange = e => { s().embModel = e.target.value.trim(); State.saveSettings(); };
     $('#ollamaUrl').onchange = e => { s().ollamaUrl = e.target.value.trim(); State.saveSettings(); };
-    $('#voiceSel').onchange = e => { s().voiceName = e.target.value; State.saveSettings(); };
-    $('#voiceRate').onchange = e => { s().voiceRate = +e.target.value; State.saveSettings(); };
+    $('#voiceSel') && ($('#voiceSel').onchange = e => { s().voiceName = e.target.value; State.saveSettings(); });
+    $('#voiceRate') && ($('#voiceRate').onchange = e => { s().voiceRate = +e.target.value; State.saveSettings(); });
+    $('#vozAjustes') && ($('#vozAjustes').onclick = () => window.Locutor && Locutor.panel());
     $('#autoSpeak').onchange = e => { s().autoSpeak = e.target.checked; State.saveSettings(); };
     $('#fontScale') && ($('#fontScale').onchange = e => { s().fontScale = +e.target.value; applyTheme(); State.saveSettings(); });
     $('#examMinutes') && ($('#examMinutes').onchange = e => { s().examMinutes = +e.target.value || 120; State.saveSettings(); });
@@ -885,7 +886,8 @@ const UI = {
   fillSettings() {
     const s = State.settings;
     $('#provider').value = s.provider; $('#apiKey').value = s.apiKey; $('#chatModel').value = s.chatModel;
-    $('#embModel').value = s.embModel; $('#ollamaUrl').value = s.ollamaUrl; $('#voiceRate').value = s.voiceRate;
+    $('#embModel').value = s.embModel; $('#ollamaUrl').value = s.ollamaUrl; if ($('#voiceRate')) $('#voiceRate').value = s.voiceRate;
+    if ($('#vozSummary') && window.Locutor) $('#vozSummary').textContent = Locutor.summary();
     $('#autoSpeak').checked = s.autoSpeak; $('#providerHint').textContent = Providers.hint[s.provider] || '';
     $('#keyField').style.display = s.provider === 'ollama' ? 'none' : '';
     $('#ollamaUrlField').style.display = s.provider === 'ollama' ? '' : 'none';
