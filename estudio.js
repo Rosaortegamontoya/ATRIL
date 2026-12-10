@@ -315,6 +315,52 @@ const Temas = {
 /* ---------------------------------------------------------------------
    F · EVALUACIÓN (IA con respaldo local sin conexión)
    --------------------------------------------------------------------- */
+/* ---------------------------------------------------------------------
+   Escribir de memoria y calificar (lo usan Temario y Supuestos)
+   --------------------------------------------------------------------- */
+const Memo = {
+  run(o) {
+    const words = (o.ref.match(/\S+/g) || []).length;
+    o.root.innerHTML = o.head + `
+      <div class="card"><b>Escribe con tus palabras todo lo que recuerdes</b><p class="small muted" style="margin:6px 0 0">No hace falta que sea literal: cuentan las ideas, el orden y la normativa. El original tiene unas ${words} palabras. Si te cansan las manos, usa <b>🎙 Dictar</b>.</p></div>
+      <div class="row wrap sticky-tools"><button class="btn" id="dict">🎙 Dictar</button><button class="btn ghost" id="peek">💡 Pista</button><button class="btn ghost" id="reread">👀 Volver a leer</button></div>
+      <textarea id="ans" class="editor answer" placeholder="Empieza por la idea principal y sigue en orden…">${esc(U.draft.get(o.key))}</textarea>
+      <div class="row wrap"><button class="btn primary" id="corr">✅ Calificar</button><span class="muted small" id="saved"></span></div>
+      <div id="res"></div>`;
+    const bk = $('#bk', o.root); if (bk) bk.onclick = () => { Dictado.stop(); o.back(); };
+    const ta = $('#ans'); setTimeout(() => ta.focus(), 50);
+    const count = () => { const n = (ta.value.match(/\S+/g) || []).length; $('#saved').textContent = n ? n + ' palabras · guardado automático' : ''; };
+    ta.oninput = () => { U.draft.set(o.key, ta.value); count(); }; count();
+    $('#dict').onclick = () => Dictado.toggle(ta, $('#dict'));
+    $('#reread').onclick = () => { Dictado.stop(); o.back(); };
+    let hint = 0; const hints = U.keyTerms(o.ref, 12).map(k => k.w);
+    $('#peek').onclick = () => toast(hints[hint] ? 'Pista ' + (hint + 1) + ': ' + hints[hint++] : 'No hay más pistas');
+    $('#corr').onclick = async () => {
+      Dictado.stop();
+      if (!ta.value.trim()) return toast('Escribe o dicta algo primero', 'bad');
+      const b = $('#corr'); b.disabled = true; b.textContent = 'Calificando…';
+      const r = await Eval.recall('## ' + o.refTitle + '\n' + o.ref, ta.value, o.ctx);
+      b.disabled = false; b.textContent = '✅ Calificar de nuevo';
+      if (hint) r.consejo = (r.consejo ? r.consejo + ' ' : '') + '(Has usado ' + hint + ' pista' + (hint > 1 ? 's' : '') + '.)';
+      await o.save(r, ta.value, hint);
+      U.draft.del(o.key);
+      // Original con las palabras clave olvidadas resaltadas
+      const said = new Set(U.words(ta.value).map(U.stem));
+      const miss = new Set(U.keyTerms(o.ref, 40).filter(k => !said.has(k.st)).map(k => k.st));
+      const marked = o.ref.split(/([A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9\/]{4,})/).map((w, j) => j % 2 && miss.has(U.stem(U.norm(w))) ? '<mark>' + esc(w) + '</mark>' : esc(w)).join('');
+      $('#res').innerHTML = Eval.html(r) + `
+        <div class="card"><h3>Compara con el original</h3><p class="small muted">En <mark>amarillo</mark>, palabras clave que no aparecen en lo que has escrito.</p>
+          <div class="grid cols-2"><div><p class="small muted">Lo que has escrito</p><div class="reading">${esc(ta.value)}</div></div><div><p class="small muted">Original</p><div class="reading">${marked}</div></div></div></div>
+        <div class="row wrap" style="margin-top:10px"><button class="btn" id="again">🔁 Intentarlo otra vez</button><button class="btn" id="back2">👀 Volver a leer</button>${o.next ? '<button class="btn primary" id="nxt">Siguiente bloque →</button>' : o.fin ? `<button class="btn primary" id="fin">${o.finLabel}</button>` : ''}</div>`;
+      $('#again').onclick = () => this.run(o);
+      $('#back2').onclick = () => o.back();
+      $('#nxt') && ($('#nxt').onclick = () => o.next());
+      $('#fin') && ($('#fin').onclick = () => o.fin());
+      $('#res').scrollIntoView({ behavior: 'smooth' });
+    };
+  }
+};
+
 const Eval = {
   hasAI() { return !!(State.settings.apiKey || State.settings.provider === 'ollama'); },
   normativa() { return State.settings.normativaRef || ''; },
@@ -625,46 +671,14 @@ const Entreno = {
   },
   /* ✍️ Escribir de memoria un bloque y calificarlo (dentro de «Estudiar») */
   _escribirBloque(t, sec, ref, pg, nPg, nav) {
-    const key = 'blk:' + t.id + ':' + sec.id + ':' + pg;
-    const words = (ref.match(/\S+/g) || []).length;
     const label = Temas.clean(sec.title) + (nPg > 1 ? ' · bloque ' + (pg + 1) + '/' + nPg : '');
-    this.root().innerHTML = this.head(sec.title, 'Escribir de memoria · ' + (nPg > 1 ? 'bloque ' + (pg + 1) + ' de ' + nPg : 'apartado')) + `
-      <div class="card"><b>Escribe con tus palabras todo lo que recuerdes de este bloque</b><p class="small muted" style="margin:6px 0 0">No hace falta que sea literal: cuentan las ideas, el orden y la normativa. El bloque tiene unas ${words} palabras. Si te cansan las manos, usa <b>🎙 Dictar</b>.</p></div>
-      <div class="row wrap sticky-tools"><button class="btn" id="dict">🎙 Dictar</button><button class="btn ghost" id="peek">💡 Pista</button><button class="btn ghost" id="reread">👀 Volver a leer</button></div>
-      <textarea id="ans" class="editor answer" placeholder="Empieza por la idea principal y sigue en orden…">${esc(U.draft.get(key))}</textarea>
-      <div class="row wrap"><button class="btn primary" id="corr">✅ Calificar</button><span class="muted small" id="saved"></span></div>
-      <div id="res"></div>`;
-    $('#bk').onclick = () => { Dictado.stop(); nav.back(); };
-    const ta = $('#ans'); setTimeout(() => ta.focus(), 50);
-    const count = () => { const n = (ta.value.match(/\S+/g) || []).length; $('#saved').textContent = n ? n + ' palabras · guardado automático' : ''; };
-    ta.oninput = () => { U.draft.set(key, ta.value); count(); }; count();
-    $('#dict').onclick = () => Dictado.toggle(ta, $('#dict'));
-    $('#reread').onclick = () => { Dictado.stop(); nav.back(); };
-    let hint = 0; const hints = U.keyTerms(ref, 10).map(k => k.w);
-    $('#peek').onclick = () => toast(hints[hint] ? 'Pista ' + (hint + 1) + ': ' + hints[hint++] : 'No hay más pistas');
-    $('#corr').onclick = async () => {
-      Dictado.stop();
-      if (!ta.value.trim()) return toast('Escribe o dicta algo primero', 'bad');
-      const b = $('#corr'); b.disabled = true; b.textContent = 'Calificando…';
-      const r = await Eval.recall('## ' + sec.title + '\n' + ref, ta.value, 'un bloque breve de un apartado de su tema (valora en proporción a lo que ocupa el bloque)');
-      b.disabled = false; b.textContent = '✅ Calificar de nuevo';
-      if (hint) r.consejo = (r.consejo ? r.consejo + ' ' : '') + '(Has usado ' + hint + ' pista' + (hint > 1 ? 's' : '') + '.)';
-      await this.saveAttempt(t, 'Escrito de memoria · ' + label.slice(0, 90), r.nota, { answer: ta.value, eval: r, hints: hint });
-      U.draft.del(key);
-      // Texto de referencia con las palabras clave olvidadas resaltadas
-      const said = new Set(U.words(ta.value).map(U.stem));
-      const miss = new Set(U.keyTerms(ref, 40).filter(k => !said.has(k.st)).map(k => k.st));
-      const marked = ref.split(/([A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9\/]{4,})/).map((w, j) => j % 2 && miss.has(U.stem(U.norm(w))) ? '<mark>' + esc(w) + '</mark>' : esc(w)).join('');
-      $('#res').innerHTML = Eval.html(r) + `
-        <div class="card"><h3>Compara con el original</h3><p class="small muted">En <mark>amarillo</mark>, palabras clave que no aparecen en lo que has escrito.</p>
-          <div class="grid cols-2"><div><p class="small muted">Lo que has escrito</p><div class="reading">${esc(ta.value)}</div></div><div><p class="small muted">Tu tema</p><div class="reading">${marked}</div></div></div></div>
-        <div class="row wrap" style="margin-top:10px"><button class="btn" id="again">🔁 Intentarlo otra vez</button><button class="btn" id="back2">👀 Volver a leer el bloque</button>${nav.next ? '<button class="btn primary" id="nxt">Siguiente bloque →</button>' : '<button class="btn primary" id="fin">🧠 Recordar el apartado entero</button>'}</div>`;
-      $('#again').onclick = () => this._escribirBloque(t, sec, ref, pg, nPg, nav);
-      $('#back2').onclick = () => nav.back();
-      $('#nxt') && ($('#nxt').onclick = () => nav.next());
-      $('#fin') && ($('#fin').onclick = () => this.start(t, 'recordar', this.ctx.ids || [sec.id], this.ctx.queue));
-      $('#res').scrollIntoView({ behavior: 'smooth' });
-    };
+    Memo.run({
+      root: this.root(), head: this.head(sec.title, 'Escribir de memoria · ' + (nPg > 1 ? 'bloque ' + (pg + 1) + ' de ' + nPg : 'apartado')),
+      ref, refTitle: sec.title, key: 'blk:' + t.id + ':' + sec.id + ':' + pg, ctx: 'un bloque breve de un apartado de su tema (valora en proporción a lo que ocupa el bloque)',
+      save: (r, answer, hints) => this.saveAttempt(t, 'Escrito de memoria · ' + label.slice(0, 90), r.nota, { answer, eval: r, hints }),
+      back: nav.back, next: nav.next, finLabel: '🧠 Recordar el apartado entero',
+      fin: () => this.start(t, 'recordar', this.ctx.ids || [sec.id], this.ctx.queue)
+    });
   },
   firstLetters(text) {
     return text.split(/([A-Za-zÁÉÍÓÚÜÑáéíóúüñ]{2,})/).map((p, i) => i % 2 ? `<span class="fl"><b>${p[0]}</b><span class="rest">${p.slice(1)}</span><span class="dots-r">${'·'.repeat(Math.min(p.length - 1, 6))}</span></span>` : esc(p)).join('');
@@ -1020,6 +1034,7 @@ const Supuestos = {
         <button class="train" data-m="fase"><b>🧱 Por fases</b><span>Trabaja solo una fase de la resolución (p. ej. la normativa o la propuesta).</span></button>
         <button class="train" data-m="esquema"><b>📝 Esquema en 15 min</b><span>Solo la estructura de la respuesta: ideal en días de poca energía.</span></button>
         <button class="train" data-m="oral"><b>🎓 Defensa oral</b><span>El tribunal te pregunta por voz sobre tu resolución.</span></button>
+        <button class="train" data-m="memo"><b>✍️ Estudiar la solución y escribirla de memoria</b><span>${s.modelo ? 'Lees o escuchas la solución modelo por bloques y la escribes sin mirar; te la califico.' : 'Necesita una solución modelo: la añades en «Editar» o la genero con IA.'}</span></button>
       </div>
       <div class="card"><h3>Historial</h3>${at.length ? at.slice(0, 6).map(a => `<div class="doc-row"><div class="ic">${a.score != null ? (+a.score).toFixed(1) : '·'}</div><div class="info"><b>${esc(a.label)}</b><span>${fmtDate(a.at)}</span></div></div>`).join('') : '<p class="muted small">Sin intentos.</p>'}</div>
       <div class="row" style="margin-top:12px"><button class="btn" id="ed">✏️ Editar</button>${s.modelo ? '<button class="btn ghost" id="vm">Ver solución modelo</button>' : ''}</div>`;
@@ -1028,6 +1043,7 @@ const Supuestos = {
     $('#vm') && ($('#vm').onclick = () => modal('Solución modelo', `<div class="reading" style="max-height:60vh;overflow:auto">${esc(s.modelo)}</div>`, [{ label: 'Cerrar', value: 1 }]));
     $$('.train', this.root()).forEach(b => b.onclick = async () => {
       const m = b.dataset.m; const sel = $$('.sec-row input', this.root()).filter(x => x.checked).map(x => +x.value);
+      if (m === 'memo') return this.studyModel(s);
       if (m === 'completo') return this.train(s, { label: 'Supuesto completo', parts: s.preguntas.map((q, i) => ({ q, i })), minutes: tot });
       if (m === 'preguntas') { if (!sel.length) return toast('Marca al menos una pregunta', 'bad'); return this.train(s, { label: 'Preguntas ' + sel.map(i => i + 1).join(', '), parts: sel.map(i => ({ q: s.preguntas[i], i })), minutes: Math.max(10, Math.round(tot / s.preguntas.length * sel.length)) }); }
       if (m === 'fase') {
@@ -1042,6 +1058,49 @@ const Supuestos = {
         toast('Supuesto cargado. Pulsa «Empezar por voz».', 'ok');
       }
     });
+  },
+  /* ✍️ Estudiar la solución modelo por bloques y escribirla de memoria */
+  async studyModel(s) {
+    if (!s.modelo) {
+      if (!Eval.hasAI()) return toast('Añade una solución modelo en «✏️ Editar» (o configura la IA para generarla)', 'bad');
+      const ok = await modal('Sin solución modelo', '<p style="font-size:14px">Este supuesto no tiene solución. ¿La genero con IA? Será orientativa: contrástala con tu normativa y corrígela en «Editar» si hace falta.</p>', [{ label: 'Cancelar', value: false }, { label: 'Generar solución', cls: 'primary', value: true }]);
+      if (!ok) return;
+      toast('Redactando la solución modelo…');
+      try {
+        const r = await Providers.json({ system: `Eres un tribunal de oposiciones de Orientación Educativa en Castilla-La Mancha. Redacta una solución modelo del supuesto, estructurada por preguntas, con: análisis del caso, medidas (generales, ordinarias, extraordinarias), agentes y coordinación, temporalización, evaluación y normativa. No inventes números de normas; si dudas, no los pongas. Normativa de referencia:\n${Eval.normativa()}\nDevuelve SOLO JSON: {"solucion":"texto de 400-700 palabras con párrafos separados por líneas en blanco"}`, messages: [{ role: 'user', content: 'SUPUESTO:\n' + s.enunciado + '\nPREGUNTAS:\n' + s.preguntas.map((q, i) => (i + 1) + '. ' + q).join('\n') }] });
+        if (!r.solucion) throw new Error('respuesta vacía');
+        s.modelo = '[Solución orientativa generada por IA: contrástala con tu normativa]\n\n' + r.solucion; await DB.put('supuestos', s);
+      } catch (e) { return showAIError(e, 'No se pudo generar la solución'); }
+    }
+    const ref = s.modelo.replace(/^\[Solución orientativa[^\]]*\]\s*/, '');
+    const pgs = Entreno.pages(ref, +(State.settings.studyChunk || 220)); let pg = 0, mode = 'texto';
+    const head = (sub) => `<button class="btn ghost back" id="bk">← Volver al supuesto</button><div class="view-head"><div class="eyebrow">${esc(sub)}</div><h1 style="font-size:clamp(20px,3.6vw,28px)">${esc(s.title)}</h1></div>`;
+    const save = (label) => (r, answer, hints) => DB.put('attempts', { id: uid(), profileId: State.profile.id, itemId: s.id, kind: 'supuesto', itemTitle: s.title, label, score: r.nota, answer, eval: r, hints, at: Date.now() });
+    const writeAll = () => Memo.run({ root: this.root(), head: head('Solución completa · escribir de memoria'), ref, refTitle: 'Solución modelo: ' + s.title, key: 'supmemo:' + s.id + ':all',
+      ctx: 'la solución modelo completa de un supuesto práctico (valora estructura, medidas, agentes, temporalización, evaluación y normativa)', save: save('Solución escrita de memoria (completa)'), back: () => draw() });
+    const draw = () => {
+      const txt = pgs[pg]; const last = pg === pgs.length - 1;
+      this.root().innerHTML = head('Solución modelo · bloque ' + (pg + 1) + ' de ' + pgs.length) + `
+        <details class="card"><summary>Ver el enunciado y las preguntas</summary><div class="reading small">${esc(s.enunciado)}</div><ol class="small" style="margin:8px 0 0 18px">${s.preguntas.map(q => `<li>${esc(q)}</li>`).join('')}</ol></details>
+        <div class="row wrap sticky-tools"><div class="seg"><button data-v="texto" class="${mode === 'texto' ? 'on' : ''}">Texto</button><button data-v="letras" class="${mode === 'letras' ? 'on' : ''}">Primeras letras</button></div>
+          <button class="btn" id="play">${Lector.playing ? '⏹ Parar' : '🔊 Escuchar'}</button><button class="btn" id="voz">🎚 Voz</button></div>
+        <div class="gauge" style="margin:6px 0 10px"><div class="top"><span class="small">Bloque ${pg + 1} de ${pgs.length}</span><b class="small">${Math.round((pg + 1) / pgs.length * 100)}%</b></div><div class="bar"><i style="width:${(pg + 1) / pgs.length * 100}%"></i></div></div>
+        <div class="card reading">${mode === 'letras' ? Entreno.firstLetters(txt) : esc(txt)}</div>
+        <div class="card callout" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0"><span class="small" style="flex:1;min-width:180px">¿Lo tienes? Escribe (o dicta) este bloque sin mirar y te lo califico.</span><button class="btn primary" id="writeRec">✍️ Escribir lo que recuerdo</button></div>
+        <div class="row between"><button class="btn" id="prev" ${pg === 0 ? 'disabled' : ''}>← Anterior</button>${last ? '<button class="btn primary" id="all">🧠 Escribir toda la solución</button>' : '<button class="btn primary" id="next">Siguiente bloque →</button>'}</div>`;
+      $('#bk').onclick = () => { Lector.stop(); this.detail(s.id); };
+      $$('.seg button', this.root()).forEach(b => b.onclick = () => { mode = b.dataset.v; draw(); });
+      $$('.reading .fl', this.root()).forEach(w => w.onclick = () => w.classList.toggle('show'));
+      $('#play').onclick = () => { if (Lector.playing) { Lector.stop(); draw(); } else { Lector.read(txt, () => { const p = $('#play'); if (p) p.textContent = '🔊 Escuchar'; }); $('#play').textContent = '⏹ Parar'; } };
+      $('#voz').onclick = () => Locutor.panel();
+      $('#prev').onclick = () => { Lector.stop(); pg--; draw(); };
+      $('#next') && ($('#next').onclick = () => { Lector.stop(); pg++; draw(); $('#main').scrollTop = 0; });
+      $('#all') && ($('#all').onclick = () => { Lector.stop(); writeAll(); });
+      $('#writeRec').onclick = () => { Lector.stop(); Memo.run({ root: this.root(), head: head('Escribir de memoria · bloque ' + (pg + 1) + ' de ' + pgs.length), ref: txt, refTitle: 'Solución modelo, bloque ' + (pg + 1), key: 'supmemo:' + s.id + ':' + pg,
+        ctx: 'un bloque de la solución modelo de un supuesto práctico (valora en proporción a lo que ocupa el bloque)', save: save('Solución de memoria · bloque ' + (pg + 1) + '/' + pgs.length), back: () => draw(),
+        next: last ? null : () => { pg++; draw(); $('#main').scrollTop = 0; }, finLabel: '🧠 Escribir toda la solución', fin: writeAll }); };
+    };
+    draw();
   },
   async train(s, cfg) {
     Dictado.stop(); Timer.stop(); const started = Date.now();
