@@ -604,6 +604,7 @@ const Entreno = {
           <button class="btn sm" id="vel" title="Cambiar velocidad">${(+(State.settings.voiceRate || 1)).toFixed(2).replace('.', ',').replace(/0$/, '')}×</button>
           <select id="pgSize" style="width:auto" title="Tamaño del bloque de lectura">${[[120, 'Bloques cortos'], [220, 'Bloques medios'], [400, 'Bloques largos'], [100000, 'Apartado entero']].map(([v, l]) => `<option value="${v}" ${v === size() ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
         ${bar}<div class="card reading">${body}</div>
+        <div class="card callout" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0"><span class="small" style="flex:1;min-width:180px">¿Lo tienes? Tapa el texto y escribe (o dicta) lo que recuerdes de este bloque: te lo califico.</span><button class="btn primary" id="writeRec">✍️ Escribir lo que recuerdo</button></div>
         <div class="row between"><button class="btn" id="prev" ${i === 0 && pg === 0 ? 'disabled' : ''}>← Anterior</button>
           ${!lastPage ? '<button class="btn primary" id="next">Siguiente bloque →</button>' : !lastSec ? '<button class="btn primary" id="next">Siguiente apartado →</button>' : '<button class="btn primary" id="toRec">🧠 Ahora recuérdalo</button>'}</div>
         <div id="gb"></div>`;
@@ -616,10 +617,54 @@ const Entreno = {
       $('#prev').onclick = () => { Lector.stop(); if (pg > 0) pg--; else { i--; pg = 999; } draw(); };
       $('#next') && ($('#next').onclick = () => { Lector.stop(); if (!lastPage) pg++; else { i++; pg = 0; } draw(); window.scrollTo(0, 0); $('#main').scrollTop = 0; });
       $('#toRec') && ($('#toRec').onclick = () => this.start(t, 'recordar', secs.map(x => x.id), this.ctx.queue));
+      $('#writeRec').onclick = () => { Lector.stop(); this._escribirBloque(t, s, txt, pg, pgs.length, { back: () => draw(), next: lastPage && lastSec ? null : () => { if (!lastPage) pg++; else { i++; pg = 0; } draw(); window.scrollTo(0, 0); $('#main').scrollTop = 0; } }); };
       $$('.reading .fl').forEach(w => w.onclick = () => w.classList.toggle('show'));
       if (this.ctx.queue && lastSec && lastPage) { const g = this.gradeBar(t, secs.map(x => x.id), null); $('#gb').innerHTML = g.html; g.bind(); }
     };
     draw();
+  },
+  /* ✍️ Escribir de memoria un bloque y calificarlo (dentro de «Estudiar») */
+  _escribirBloque(t, sec, ref, pg, nPg, nav) {
+    const key = 'blk:' + t.id + ':' + sec.id + ':' + pg;
+    const words = (ref.match(/\S+/g) || []).length;
+    const label = Temas.clean(sec.title) + (nPg > 1 ? ' · bloque ' + (pg + 1) + '/' + nPg : '');
+    this.root().innerHTML = this.head(sec.title, 'Escribir de memoria · ' + (nPg > 1 ? 'bloque ' + (pg + 1) + ' de ' + nPg : 'apartado')) + `
+      <div class="card"><b>Escribe con tus palabras todo lo que recuerdes de este bloque</b><p class="small muted" style="margin:6px 0 0">No hace falta que sea literal: cuentan las ideas, el orden y la normativa. El bloque tiene unas ${words} palabras. Si te cansan las manos, usa <b>🎙 Dictar</b>.</p></div>
+      <div class="row wrap sticky-tools"><button class="btn" id="dict">🎙 Dictar</button><button class="btn ghost" id="peek">💡 Pista</button><button class="btn ghost" id="reread">👀 Volver a leer</button></div>
+      <textarea id="ans" class="editor answer" placeholder="Empieza por la idea principal y sigue en orden…">${esc(U.draft.get(key))}</textarea>
+      <div class="row wrap"><button class="btn primary" id="corr">✅ Calificar</button><span class="muted small" id="saved"></span></div>
+      <div id="res"></div>`;
+    $('#bk').onclick = () => { Dictado.stop(); nav.back(); };
+    const ta = $('#ans'); setTimeout(() => ta.focus(), 50);
+    const count = () => { const n = (ta.value.match(/\S+/g) || []).length; $('#saved').textContent = n ? n + ' palabras · guardado automático' : ''; };
+    ta.oninput = () => { U.draft.set(key, ta.value); count(); }; count();
+    $('#dict').onclick = () => Dictado.toggle(ta, $('#dict'));
+    $('#reread').onclick = () => { Dictado.stop(); nav.back(); };
+    let hint = 0; const hints = U.keyTerms(ref, 10).map(k => k.w);
+    $('#peek').onclick = () => toast(hints[hint] ? 'Pista ' + (hint + 1) + ': ' + hints[hint++] : 'No hay más pistas');
+    $('#corr').onclick = async () => {
+      Dictado.stop();
+      if (!ta.value.trim()) return toast('Escribe o dicta algo primero', 'bad');
+      const b = $('#corr'); b.disabled = true; b.textContent = 'Calificando…';
+      const r = await Eval.recall('## ' + sec.title + '\n' + ref, ta.value, 'un bloque breve de un apartado de su tema (valora en proporción a lo que ocupa el bloque)');
+      b.disabled = false; b.textContent = '✅ Calificar de nuevo';
+      if (hint) r.consejo = (r.consejo ? r.consejo + ' ' : '') + '(Has usado ' + hint + ' pista' + (hint > 1 ? 's' : '') + '.)';
+      await this.saveAttempt(t, 'Escrito de memoria · ' + label.slice(0, 90), r.nota, { answer: ta.value, eval: r, hints: hint });
+      U.draft.del(key);
+      // Texto de referencia con las palabras clave olvidadas resaltadas
+      const said = new Set(U.words(ta.value).map(U.stem));
+      const miss = new Set(U.keyTerms(ref, 40).filter(k => !said.has(k.st)).map(k => k.st));
+      const marked = ref.split(/([A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9\/]{4,})/).map((w, j) => j % 2 && miss.has(U.stem(U.norm(w))) ? '<mark>' + esc(w) + '</mark>' : esc(w)).join('');
+      $('#res').innerHTML = Eval.html(r) + `
+        <div class="card"><h3>Compara con el original</h3><p class="small muted">En <mark>amarillo</mark>, palabras clave que no aparecen en lo que has escrito.</p>
+          <div class="grid cols-2"><div><p class="small muted">Lo que has escrito</p><div class="reading">${esc(ta.value)}</div></div><div><p class="small muted">Tu tema</p><div class="reading">${marked}</div></div></div></div>
+        <div class="row wrap" style="margin-top:10px"><button class="btn" id="again">🔁 Intentarlo otra vez</button><button class="btn" id="back2">👀 Volver a leer el bloque</button>${nav.next ? '<button class="btn primary" id="nxt">Siguiente bloque →</button>' : '<button class="btn primary" id="fin">🧠 Recordar el apartado entero</button>'}</div>`;
+      $('#again').onclick = () => this._escribirBloque(t, sec, ref, pg, nPg, nav);
+      $('#back2').onclick = () => nav.back();
+      $('#nxt') && ($('#nxt').onclick = () => nav.next());
+      $('#fin') && ($('#fin').onclick = () => this.start(t, 'recordar', this.ctx.ids || [sec.id], this.ctx.queue));
+      $('#res').scrollIntoView({ behavior: 'smooth' });
+    };
   },
   firstLetters(text) {
     return text.split(/([A-Za-zÁÉÍÓÚÜÑáéíóúüñ]{2,})/).map((p, i) => i % 2 ? `<span class="fl"><b>${p[0]}</b><span class="rest">${p.slice(1)}</span><span class="dots-r">${'·'.repeat(Math.min(p.length - 1, 6))}</span></span>` : esc(p)).join('');
