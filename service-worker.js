@@ -1,7 +1,7 @@
 /* Atril · service worker — guarda la app para usarla sin conexión.
    Las llamadas a la IA van siempre a la red. Sube CACHE al publicar cambios. */
-const CACHE = 'atril-v2.9.0';
-const ASSETS = ['./', './index.html', './app.js', './estudio.js', './locutor.js', './tutor.js', './sync.js', './config.js', './manifest.webmanifest',
+const CACHE = 'atril-v2.10.0';
+const ASSETS = ['./', './index.html', './app.js', './estudio.js', './locutor.js', './tutor.js', './exponer.js', './sync.js', './config.js', './manifest.webmanifest',
   './libs/pdf.min.js', './libs/pdf.worker.min.js', './libs/mammoth.browser.min.js', './libs/jszip.min.js', './libs/xlsx.full.min.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable.png', './icons/icon-180.png', './icons/icon-32.png'];
 self.addEventListener('install', e => {

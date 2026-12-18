@@ -8,6 +8,10 @@ Todo se guarda en tu dispositivo. Solo sale el texto que envías a la IA que eli
 
 ---
 
+## Novedades 2.10 · 🎤 Exponer temas
+
+Nueva pantalla en el menú (**Hablar → 🎤 Exponer temas**) y en Inicio. Muestra tus temas (★ primero) divididos en **epígrafes**: los subapartados (2.1, 2.2…) se agrupan bajo su epígrafe (2.). Puedes exponer en voz alta **un epígrafe entero**, **un subapartado**, **varios marcados** o **el tema entero empezando por el índice**. La exposición la corrige el 🎙 Tutor oral, y al acabar vuelves a esta pantalla.
+
 ## Novedades 2.9 · 🎙 Tutor oral
 
 En la ficha de cada tema → **🎙 Tutor oral**. Expones en voz alta por **apartados** (y, si son largos, por **bloques** cortos, medios o largos). Al terminar cada parte, Gemini compara lo que has dicho con tu tema y te devuelve **qué está bien**, **qué corregir** (máx. 3 cosas) y **un truco para memorizar**, y te lo **lee en voz alta con voz masculina** (Charon con voz IA, o la voz masculina del móvil).

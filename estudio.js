@@ -599,14 +599,14 @@ const Entreno = {
   },
   async start(t, mode, ids, queue) {
     Lector.stop(); Dictado.stop(); Timer.stop(); await this.logStudy();
-    this.ctx = { t, mode, ids, queue, started: Date.now() };
+    this.ctx = { t, mode, ids, queue, started: Date.now(), from: this._from || null }; this._from = null;
     Estudio._skipList = true; UI.go(queue ? 'repaso' : 'temario'); Estudio._skipList = false;
     const host = queue ? $('#repasoRoot') : $('#temarioRoot'); this._host = host;
     const fn = this['_' + mode]; if (fn) await fn.call(this, t, ids); window.scrollTo(0, 0); $('#main').scrollTop = 0;
   },
-  back() { Lector.stop(); Dictado.stop(); Timer.stop(); this.logStudy(); if (this.ctx?.queue) return UI.go('repaso'); TemarioUI.detail(this.ctx.t.id); },
+  back() { Lector.stop(); Dictado.stop(); Timer.stop(); this.logStudy(); if (this.ctx?.from === 'exponer') return UI.go('exponer'); if (this.ctx?.queue) return UI.go('repaso'); TemarioUI.detail(this.ctx.t.id); },
   secs(t, ids) { return t.sections.filter(s => !ids || !ids.length || ids.includes(s.id)); },
-  head(title, sub) { return `<button class="btn ghost back" id="bk">← ${this.ctx?.queue ? 'Repaso de hoy' : 'Volver al tema'}</button><div class="view-head"><div class="eyebrow">${esc(sub)}</div><h1 style="font-size:clamp(20px,3.6vw,28px)">${esc(title)}</h1></div>`; },
+  head(title, sub) { return `<button class="btn ghost back" id="bk">← ${this.ctx?.from === 'exponer' ? 'Exponer temas' : this.ctx?.queue ? 'Repaso de hoy' : 'Volver al tema'}</button><div class="view-head"><div class="eyebrow">${esc(sub)}</div><h1 style="font-size:clamp(20px,3.6vw,28px)">${esc(title)}</h1></div>`; },
   bindBack() { $('#bk').onclick = () => this.back(); },
   async saveAttempt(t, label, score, extra = {}) {
     const ids = this.ctx?.ids || []; const apartados = (t.sections || []).filter(s => ids.includes(s.id)).map(s => Temas.clean(s.title));

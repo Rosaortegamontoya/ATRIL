@@ -251,6 +251,7 @@ details summary{cursor:pointer;font-weight:600}
     <button class="nav-item" data-view="temario">📚 Temario</button>
     <button class="nav-item" data-view="supuestos">🧩 Supuestos</button>
     <div class="nav-sep">Hablar</div>
+    <button class="nav-item" data-view="exponer">🎤 Exponer temas</button>
     <button class="nav-item" data-view="sesion">🎙 Ensayo oral</button>
     <div class="nav-sep">Material y datos</div>
     <button class="nav-item" data-view="biblioteca">🗂 Biblioteca</button>
@@ -270,10 +271,11 @@ details summary{cursor:pointer;font-weight:600}
       <div class="view-head"><div class="eyebrow">Tu atril</div><h1 id="greet">Hola</h1></div>
       <div id="homePlan"></div>
       <div class="grid cols-4" id="homeStats" style="margin-top:14px"></div>
-      <div class="grid cols-3" style="margin-top:14px">
+      <div class="grid cols-2" style="margin-top:14px">
         <button class="card plan-card" data-view="repaso"><b>🔁 Repasar</b><div class="l">Lo que toca hoy, según tu energía</div></button>
         <button class="card plan-card" data-view="temario"><b>📚 Mis temas</b><div class="l">Entrena completo o por apartados</div></button>
         <button class="card plan-card" data-view="supuestos"><b>🧩 Supuestos</b><div class="l">Completos, por preguntas o por fases</div></button>
+        <button class="card plan-card" data-view="exponer"><b>🎤 Exponer temas</b><div class="l">En voz alta, epígrafe a epígrafe, con corrección hablada</div></button>
       </div>
       <div class="card" style="margin-top:14px"><h3>Ensayos orales recientes</h3><div id="recentSessions"></div></div>
     </section>
@@ -294,6 +296,12 @@ details summary{cursor:pointer;font-weight:600}
     <section class="view" id="view-supuestos">
       <div class="view-head"><div class="eyebrow">Parte práctica</div><h1>Supuestos prácticos</h1></div>
       <div id="supRoot"></div>
+    </section>
+
+    <!-- EXPONER TEMAS -->
+    <section class="view" id="view-exponer">
+      <div class="view-head"><div class="eyebrow">Exposición oral</div><h1>Exponer temas por epígrafes</h1></div>
+      <div id="exponerRoot"></div>
     </section>
 
     <!-- SESIÓN ORAL -->
@@ -400,6 +408,7 @@ details summary{cursor:pointer;font-weight:600}
 <script src="estudio.js"></script>
 <script src="locutor.js"></script>
 <script src="tutor.js"></script>
+<script src="exponer.js"></script>
 <script src="sync.js"></script>
 </body>
 </html>
