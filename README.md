@@ -8,6 +8,13 @@ Todo se guarda en tu dispositivo. Solo sale el texto que envías a la IA que eli
 
 ---
 
+## Novedades 2.11 · 🧠 Cuadros de memoria
+
+En **🎤 Exponer temas** (por epígrafe o del tema entero) y dentro del **🎙 Tutor oral** (botón «🧠 Cuadro de memoria» de cada apartado):
+- **Reglas mnemotécnicas**: palabras o frases reales cuyas iniciales recuerdan las enumeraciones del apartado, con lo que recuerda cada una.
+- **Legislación con el sistema de Ramón Campayo**: cada norma del texto se detecta sola y se convierte en palabra del número + palabra del año + frase absurda para recordarla. Cada año tiene siempre la misma palabra (**📒 Mis palabras fijas**, editable) y Atril comprueba letra a letra que cada palabra cuadra (⚠ si no).
+- Sin IA ya salen las normas con tus palabras fijas y las frases de tus fichas; con la IA se completan palabras nuevas, frases y reglas.
+
 ## Novedades 2.10 · 🎤 Exponer temas
 
 Nueva pantalla en el menú (**Hablar → 🎤 Exponer temas**) y en Inicio. Muestra tus temas (★ primero) divididos en **epígrafes**: los subapartados (2.1, 2.2…) se agrupan bajo su epígrafe (2.). Puedes exponer en voz alta **un epígrafe entero**, **un subapartado**, **varios marcados** o **el tema entero empezando por el índice**. La exposición la corrige el 🎙 Tutor oral, y al acabar vuelves a esta pantalla.

@@ -186,7 +186,7 @@ Object.assign(Entreno, {
         <div class="gauge" style="margin:0 0 10px"><div class="bar"><i style="width:${st.i / units.length * 100}%"></i></div></div>
         ${u.kind === 'indice' ? '<div class="card"><b>Di el índice de memoria:</b> número y título de cada apartado, en orden.</div>' : (u.part === 1 ? '' : `<div class="card"><span class="small muted">Sigue el apartado</span> <b>${esc(Temas.clean(u.sec.title))}</b>. Empieza por: «${esc(U.sentences(u.ref.replace(/^.*\n/, ''))[0]?.split(/\s+/).slice(0, 4).join(' ') || '')}…»</div>`)}
         ${u.kind === 'apartado' && u.part === 1 ? (Tutor.guionHTML(u.sec, st.hide) || '') : ''}
-        ${u.kind === 'apartado' && u.part === 1 ? `<div class="row wrap" style="margin:6px 0 10px">${u.sec.guion ? `<button class="btn sm ghost" id="tHide">${st.hide ? '👀 Mostrar guion' : '🙈 Ocultar guion'}</button>` : ''}<button class="btn sm ghost" id="tGuion">${u.sec.guion ? '🔄 Rehacer guion' : '🧭 Crear guion de este apartado'}</button></div>` : ''}
+        ${u.kind === 'apartado' && u.part === 1 ? `<div class="row wrap" style="margin:6px 0 10px">${u.sec.guion ? `<button class="btn sm ghost" id="tHide">${st.hide ? '👀 Mostrar guion' : '🙈 Ocultar guion'}</button>` : ''}<button class="btn sm ghost" id="tGuion">${u.sec.guion ? '🔄 Rehacer guion' : '🧭 Crear guion de este apartado'}</button><button class="btn sm ghost" id="tMem">${u.sec.memoria ? (st.memo ? '🙈 Ocultar cuadro de memoria' : '🧠 Ver cuadro de memoria') : '🧠 Crear cuadro de memoria'}</button></div>${st.memo && u.sec.memoria ? window.Memoria.html(u.sec) : ''}` : ''}
         <div class="row wrap sticky-tools"><button class="btn primary" id="tMic">🎙 Hablar</button><button class="btn ghost" id="tPeek">👀 Ver el texto</button><button class="btn ghost" id="tSkip">Saltar →</button></div>
         <textarea id="tAns" class="editor answer" style="min-height:160px" placeholder="Pulsa «Hablar» y expón. Aquí aparecerá lo que dices (puedes corregirlo con el teclado).">${esc(U.draft.get(key))}</textarea>
         <div class="row"><button class="btn primary" id="tCorr">✅ He terminado, corrígeme</button><span class="muted small" id="tWords"></span></div>
@@ -207,6 +207,11 @@ Object.assign(Entreno, {
       $('#tGuion') && ($('#tGuion').onclick = async () => {
         const b = $('#tGuion'); b.disabled = true; b.textContent = 'Creando guion…';
         try { await Tutor.makeGuion(t, u.sec); st.hide = false; speak(); } catch (e) { b.disabled = false; b.textContent = '🧭 Crear guion de este apartado'; e.aiDetail ? showAIError(e) : toast(e.message, 'bad'); }
+      });
+      $('#tMem') && ($('#tMem').onclick = async () => {
+        if (u.sec.memoria) { st.memo = !st.memo; return speak(); }
+        const m = $('#tMem'); m.disabled = true; m.textContent = 'Creando cuadro…';
+        try { const fresh = await Memoria.make(t, u.sec); u.sec = fresh.sections.find(x => x.id === u.sec.id) || u.sec; st.memo = true; speak(); } catch (e) { m.disabled = false; m.textContent = '🧠 Crear cuadro de memoria'; e.aiDetail ? showAIError(e) : toast(e.message, 'bad'); }
       });
       if (st.hands && Dictado.supported()) Dictado.start(ta, $('#tMic'));
     };

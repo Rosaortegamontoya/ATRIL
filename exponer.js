@@ -40,9 +40,10 @@ const Exponer = {
     r.innerHTML = `
       <div class="card"><p style="margin:0">Elige un tema y expón en voz alta <b>un epígrafe</b>, <b>un subapartado</b> o <b>el tema entero</b>. Al acabar cada parte, el tutor te dice qué está bien, qué corregir y un truco para memorizar, en voz alta.</p>
         <p class="hint" style="margin:8px 0 0">Días de poca energía: un solo epígrafe basta. Cada exposición queda en el registro de sesiones y en el repaso espaciado.</p></div>
-      <div class="toolbar"><input id="expSearch" placeholder="Buscar tema…" value="${esc(this._q || '')}"/></div>
+      <div class="toolbar"><input id="expSearch" placeholder="Buscar tema…" value="${esc(this._q || '')}"/><button class="btn ghost" id="expWords">📒 Mis palabras fijas</button></div>
       <div id="expList" style="display:grid;gap:12px;grid-template-columns:minmax(0,1fr)"></div>
       <style>#expList .card{min-width:0;overflow:hidden}#expList .btn{white-space:normal;text-align:left;max-width:100%}#expList b{overflow-wrap:anywhere}</style>`;
+    $('#expWords').onclick = () => Memoria.words();
     $('#expSearch').oninput = e => { this._q = e.target.value; this.paint(list); };
     this.paint(list);
   },
@@ -59,6 +60,7 @@ const Exponer = {
           <span style="font-size:20px">${isOpen ? '▾' : '▸'}</span></button>
         ${isOpen ? `<div style="display:grid;gap:8px;margin-top:12px">
           <button class="btn primary" data-all="${t.id}">🎙 Exponer el tema entero (empieza por el índice)</button>
+          <button class="btn" data-memall="${t.id}">🧠 Cuadros de memoria de todo el tema (reglas y legislación Campayo)</button>
           ${g.map((gr, gi) => {
             const st = SRS.status(gr.head); const multi = gr.secs.length > 1;
             return `<div style="border:1px solid var(--line, #ddd);border-radius:10px;padding:10px">
@@ -68,6 +70,7 @@ const Exponer = {
                 <span class="pill" style="border-color:${st.c};color:${st.c};white-space:nowrap">${st.t}</span></div>
               <div class="row wrap" style="gap:6px;margin-top:8px">
                 <button class="btn sm" data-go="${t.id}" data-ids="${this.ids(gr).join(',')}">🎙 Exponer ${multi ? 'el epígrafe entero' : 'este epígrafe'}</button>
+                <button class="btn ghost sm" data-mem="${t.id}" data-ids="${this.ids(gr).join(',')}" data-title="${esc(Temas.clean(gr.head.title))}">🧠 ${gr.secs.some(s => s.memoria) ? 'Cuadro de memoria' : 'Crear cuadro'}</button>
                 ${multi ? gr.secs.filter(s => !(s === gr.head && this.words(s) < 15)).map(s => `<button class="btn ghost sm" data-go="${t.id}" data-ids="${s.id}">${esc(this.short(s))}</button>`).join('') : ''}
               </div></div>`;
           }).join('')}
@@ -78,6 +81,8 @@ const Exponer = {
     $$('[data-toggle]', box).forEach(b => b.onclick = () => { const id = b.dataset.toggle; this.open[id] = !this.open[id]; this.paint(list); });
     $$('[data-all]', box).forEach(b => b.onclick = () => this.go(b.dataset.all, []));
     $$('[data-go]', box).forEach(b => b.onclick = () => this.go(b.dataset.go, b.dataset.ids.split(',')));
+    $$('[data-mem]', box).forEach(b => b.onclick = async () => { await Memoria.show(b.dataset.mem, b.dataset.ids.split(','), b.dataset.title); this.render(); });
+    $$('[data-memall]', box).forEach(b => b.onclick = async () => { const t = await Temas.get(b.dataset.memall); await Memoria.show(t.id, t.sections.map(s => s.id), 'Tema ' + (t.num || '') + ' · cuadros de memoria'); this.render(); });
     $$('[data-picked]', box).forEach(b => b.onclick = () => {
       const card = b.closest('[data-t]');
       const ids = $$('[data-pick]', card).filter(x => x.checked).flatMap(x => x.dataset.pick.split(','));
