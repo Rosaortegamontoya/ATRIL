@@ -39,7 +39,10 @@ const Locutor = {
     return '';
   },
   deviceVoices() {
-    const all = (window.speechSynthesis ? speechSynthesis.getVoices() : []).filter(v => /^es/i.test(v.lang));
+    // Solo voces de España (es-ES). Si el dispositivo no tiene ninguna, se usan las demás en español como último recurso.
+    const es = (window.speechSynthesis ? speechSynthesis.getVoices() : []).filter(v => /^es/i.test(v.lang));
+    const spain = es.filter(v => /^es[-_]ES/i.test(v.lang));
+    const all = spain.length ? spain : es;
     all.sort((a, b) => (/es[-_]ES/i.test(b.lang) - /es[-_]ES/i.test(a.lang)) || (b.localService === false) - (a.localService === false) || a.name.localeCompare(b.name));
     return all.map(v => ({ v, g: this.gender(v) }));
   },
@@ -153,7 +156,7 @@ const Locutor = {
 
   /* ---------- Voz IA (Gemini TTS) ---------- */
   _cache: new Map(),
-  key(txt) { const s = this.s(); return 'tts:' + U.hash([s.geminiVoice || 'Kore', s.ttsStyle || 'docente', s.voicePauses || 'normales', txt].join('|')); },
+  key(txt) { const s = this.s(); return 'tts:' + U.hash(['es-ES-2', s.geminiVoice || 'Kore', s.ttsStyle || 'docente', s.voicePauses || 'normales', txt].join('|')); },
   geminiChunks(text) {
     const paras = this.joinLines(this.normalize(text));
     const out = []; let acc = '';
@@ -168,7 +171,7 @@ const Locutor = {
     const s = this.s();
     const style = (this.STYLES[s.ttsStyle] || this.STYLES.docente)[1];
     const pace = { cortas: 'Ritmo ágil, pausas breves.', normales: 'Ritmo natural.', largas: 'Ritmo pausado, con pausas amplias entre ideas para facilitar la memorización.' }[s.voicePauses || 'normales'];
-    const prompt = `${style} ${pace} Habla en español de España. Lee el siguiente texto completo, sin añadir ni omitir nada:\n\n${txt}`;
+    const prompt = `${style} ${pace} Habla en español de España, con acento castellano peninsular (nunca latinoamericano): pronuncia la «z» y la «c» ante e/i como /θ/, distingue «s» y «z» y usa la entonación de España. Lee el siguiente texto completo, sin añadir ni omitir nada:\n\n${txt}`;
     const body = { contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: s.geminiVoice || 'Kore' } } } } };
     const models = [s.ttsModel, 'gemini-2.5-flash-preview-tts', 'gemini-2.5-flash-tts', 'gemini-2.5-pro-preview-tts'].filter((m, i, a) => m && a.indexOf(m) === i);
     let r, lastErr = '';

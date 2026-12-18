@@ -538,12 +538,14 @@ const Voice = {
   _resetSilence() { clearTimeout(this.silenceTimer); this.silenceTimer = setTimeout(() => { const t = this.lastText.trim(); if (t && this.onFinal) { this.lastText = ''; this.onFinal(t); } }, 1600); },
   start() { if (!this.rec && !this.init()) return false; this.listening = true; this.lastText = ''; try { this.rec.start(); } catch (e) {} return true; },
   stop() { this.listening = false; clearTimeout(this.silenceTimer); try { this.rec && this.rec.stop(); } catch (e) {} },
-  loadVoices() { this.voices = speechSynthesis.getVoices().filter(v => v.lang.startsWith('es')); return this.voices; },
+  loadVoices() { const es = speechSynthesis.getVoices().filter(v => /^es/i.test(v.lang)); const spain = es.filter(v => /^es[-_]ES/i.test(v.lang)); this.voices = spain.length ? spain : es; return this.voices; },
+  // Voz elegida si es de España; si no, la primera de España disponible
+  pick() { if (!this.voices?.length) this.loadVoices(); return (this.voices || []).find(v => v.name === State.settings.voiceName) || (this.voices || [])[0] || null; },
   speak(text, onEnd) {
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
     u.lang = 'es-ES'; u.rate = State.settings.voiceRate || 1;
-    const v = this.voices.find(v => v.name === State.settings.voiceName); if (v) u.voice = v;
+    const v = this.pick(); if (v) { u.voice = v; u.lang = v.lang; }
     u.onend = onEnd; speechSynthesis.speak(u);
   },
   shutUp() { speechSynthesis.cancel(); }

@@ -130,7 +130,7 @@ const Lector = {
     if (!this.playing) return;
     const t = this.q.shift(); if (!t) { this.playing = false; this.onDone && this.onDone(); return; }
     const u = new SpeechSynthesisUtterance(t); u.lang = 'es-ES'; u.rate = State.settings.voiceRate || 1;
-    const v = Voice.voices.find(v => v.name === State.settings.voiceName); if (v) u.voice = v;
+    if (!Voice.voices?.length) Voice.loadVoices(); const v = Voice.pick(); if (v) { u.voice = v; u.lang = v.lang; }
     u.onend = () => this._next(); u.onerror = () => this._next(); speechSynthesis.speak(u);
   },
   stop() { this.playing = false; this.q = []; try { speechSynthesis.cancel(); } catch (e) {} }
