@@ -8,6 +8,14 @@ Todo se guarda en tu dispositivo. Solo sale el texto que envías a la IA que eli
 
 ---
 
+## Novedades 2.9 · 🎙 Tutor oral
+
+En la ficha de cada tema → **🎙 Tutor oral**. Expones en voz alta por **apartados** (y, si son largos, por **bloques** cortos, medios o largos). Al terminar cada parte, Gemini compara lo que has dicho con tu tema y te devuelve **qué está bien**, **qué corregir** (máx. 3 cosas) y **un truco para memorizar**, y te lo **lee en voz alta con voz masculina** (Charon con voz IA, o la voz masculina del móvil).
+- Si no marcas apartados, hace el **tema entero empezando por el índice**.
+- **🧭 Guion** de cada apartado: la IA propone los pasos en orden con una palabra clave y una frase para recordarlos. Se guarda en el apartado y puedes ocultarlo cuando ya lo tengas.
+- **Manos libres**: di «corrígeme» o «he terminado» al acabar, y «siguiente» o «repetir» después.
+- Cada apartado queda en el **registro de sesiones** y en el **repaso espaciado**. Usa tu clave de Gemini, no tu plan de Claude.
+
 ## Novedades 2.2
 
 - **Temas completos al fragmentar.** El detector ya no confunde el índice con los apartados: el índice se agrupa en «Índice del tema» y el desarrollo queda repartido en sus apartados reales aunque la numeración vuelva a empezar por 1. Los PDF con páginas escaneadas se transcriben de 3 en 3 páginas (antes la IA cortaba la respuesta y solo llegaba la primera página).

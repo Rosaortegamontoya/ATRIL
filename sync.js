@@ -21,7 +21,7 @@ const Sync = {
   API: 'https://api.github.com',
   PART: 700000,              // tamaño máximo de cada archivo del gist (la API corta a partir de 1 MB)
   MAX_TEXT: 2500000,         // los documentos de más de ~2,5 MB de texto no se suben
-  SETTINGS_KEYS: ['examDate', 'extraTime', 'examMinutes', 'supMinutes', 'normativaRef', 'studyChunk', 'voiceRate', 'voicePitch', 'voicePauses', 'ttsEngine', 'geminiVoice', 'ttsStyle'],
+  SETTINGS_KEYS: ['examDate', 'extraTime', 'examMinutes', 'supMinutes', 'normativaRef', 'studyChunk', 'voiceRate', 'voicePitch', 'voicePauses', 'ttsEngine', 'geminiVoice', 'ttsStyle', 'tutorVoice', 'tutorAIVoice', 'tutorDeviceVoice', 'tutorChunk', 'tutorHands'],
   cfg: { token: '', gistId: '', device: '', auto: true, last: 0, lastError: '' },
   _syncing: false, _dirty: false, _busy: null,
 

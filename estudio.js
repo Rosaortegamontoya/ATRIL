@@ -552,6 +552,10 @@ const TemarioUI = {
         <button class="train" data-m="recordar"><b>🧠 Recordar y corregir</b><span>Lo escribes o dictas sin mirar y se compara con tu tema.</span></button>
         <button class="train" data-m="tarjetas"><b>🃏 Preguntas rápidas</b><span>La IA crea preguntas cortas de los apartados elegidos.</span></button>
       </div>
+      <h3 class="sect">Exponer en voz alta</h3>
+      <div class="train-grid">
+        <button class="train" data-m="tutor" style="grid-column:1/-1"><b>🎙 Tutor oral</b><span>Expones por apartados y bloques; te dice qué está bien, qué corregir y un truco, en voz alta (voz masculina). Con guion de cada apartado y modo manos libres. Si no marcas apartados, hace el tema entero empezando por el índice.</span></button>
+      </div>
       <h3 class="sect">Entrenar el tema entero</h3>
       <div class="train-grid">
         <button class="train" data-m="indice"><b>🗂 Índice</b><span>Escribe o dicta la estructura del tema de memoria.</span></button>
