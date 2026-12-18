@@ -14,5 +14,6 @@ window.ATRIL_CONFIG = {
   provider: 'gemini',
   apiKey: '',                       // ← vacía en la versión publicada
   chatModel: 'gemini-flash-latest', // si deja de existir, la app elige otro sola
-  embModel: 'gemini-embedding-2'
+  embModel: 'gemini-embedding-2',
+  driveClientId: ''                 // ID de cliente de Google para Drive (no es secreto; también se puede poner en Ajustes)
 };

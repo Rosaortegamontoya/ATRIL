@@ -8,6 +8,11 @@ Todo se guarda en tu dispositivo. Solo sale el texto que envías a la IA que eli
 
 ---
 
+## Novedades 2.12 · ☁️ Google Drive
+
+Abre tus archivos de Drive sin descargarlos antes: **Temario** (☁️ Desde Google Drive al crear o editar un tema), **Supuestos** (Extraer de un documento → ☁️ Desde Drive) y **Biblioteca** (☁️ Añadir desde Google Drive, varios a la vez). Explorador con Mi unidad, Recientes, Destacados, Compartidos y buscador. Los Documentos, Presentaciones y Hojas de Google se convierten solos a Word, PowerPoint y Excel. Acceso **solo de lectura**.
+Configuración única: **Ajustes → ☁️ Google Drive** → pega tu ID de cliente de OAuth (botón «📋 Cómo conseguir el ID» con los pasos). El origen autorizado es `https://rosaortegamontoya.github.io`.
+
 ## Novedades 2.11 · 🧠 Cuadros de memoria
 
 En **🎤 Exponer temas** (por epígrafe o del tema entero) y dentro del **🎙 Tutor oral** (botón «🧠 Cuadro de memoria» de cada apartado):
