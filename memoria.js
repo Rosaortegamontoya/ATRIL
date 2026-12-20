@@ -13,7 +13,7 @@
    ===================================================================== */
 const Memoria = {
   YEARS: { 1970: 'FARO', 1978: 'FICHA', 1983: 'GOMA', 1985: 'JALEA', 1990: 'VARA', 1996: 'PAZ', 2006: 'ROSA', 2007: 'RIFA', 2008: 'RAJA', 2009: 'ROPA', 2010: 'TORO', 2016: 'TAZA', 2018: 'DUCHA', 2020: 'NORIA', 2021: 'NATA', 2022: 'NENE', 2023: 'ÁNIMO', 2024: 'NUCA', 2026: 'NUEZ' },
-  NUMS: { 1: 'TÉ', 2: 'ÑU', 3: 'MOHO', 7: 'FE', 8: 'HACHA', 71: 'FOTO', 79: 'FOBIA', 80: 'JURO', 82: 'JUNIO', 85: 'GOL', 92: 'PIANO', 93: 'PUMA', 104: 'TRUCO', 303: 'MÍRAME', 45: 'COLA' },
+  NUMS: { 1: 'TÉ', 2: 'ÑU', 3: 'MOHO', 7: 'FE', 8: 'HACHA', 71: 'FOTO', 79: 'FOBIA', 80: 'JURO', 81: 'JOTA', 82: 'JUNIO', 83: 'GAMA', 84: 'CHICO', 87: 'JEFE', 85: 'GOL', 92: 'PIANO', 93: 'PUMA', 104: 'TRUCO', 303: 'MÍRAME', 45: 'COLA' },
   // Frases ya trabajadas en tus fichas (se usan aunque no haya IA)
   IMG: {
     '2/2006': 'Un ÑU con una ROSA en la boca entra en una escuela donde caben todos (LOE).',
